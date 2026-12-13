@@ -1,0 +1,926 @@
+-- [[ ABYSS DIE - APENAS ABA EXTRAS v2 ]]
+-- Execute DEPOIS do DIE v6
+-- Hub de ícones (foco central) + Robô + Martelo + adicionar scripts ao histórico
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+local RS = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local dieGui = CoreGui:WaitForChild("DIE_Interface", 10)
+if not dieGui then warn("DIE não encontrado!") return end
+local base = dieGui:WaitForChild("Base principal")
+local tela = base:WaitForChild("tela")
+tela.ClipsDescendants = true
+
+local oldPage = tela:FindFirstChild("Page_EXTRAS")
+if oldPage then oldPage:Destroy() end
+if _G.AbyssDIETabs and _G.AbyssDIETabs.pages then
+	_G.AbyssDIETabs.pages["EXTRAS"] = nil
+end
+
+_G.AbyssDIETabs = _G.AbyssDIETabs or { pages = {}, current = nil }
+
+local function abyssShowPage(pageName, pg)
+	if pg and pg.Parent then
+		_G.AbyssDIETabs.pages[pageName] = pg
+	end
+	_G.AbyssDIETabs.current = pageName
+	for name, p in pairs(_G.AbyssDIETabs.pages) do
+		if p and p.Parent then
+			p.Visible = (name == pageName)
+		end
+	end
+	if pg and pg.Parent then
+		pg.Visible = true
+		if applyThemeToPage then pcall(applyThemeToPage, pg) end
+	end
+end
+
+local STYLES = {
+	Bg = Color3.fromRGB(12, 12, 18),
+	Card = Color3.fromRGB(22, 24, 34),
+	Card2 = Color3.fromRGB(28, 30, 42),
+	Stroke = Color3.fromRGB(120, 90, 255),
+	StrokeSoft = Color3.fromRGB(70, 60, 120),
+	Text = Color3.fromRGB(240, 242, 255),
+	Muted = Color3.fromRGB(150, 155, 180),
+	Accent = Color3.fromRGB(140, 100, 255),
+	Accent2 = Color3.fromRGB(0, 200, 220),
+	Green = Color3.fromRGB(50, 190, 120),
+	Red = Color3.fromRGB(220, 70, 90),
+	Orange = Color3.fromRGB(230, 140, 60),
+	Yellow = Color3.fromRGB(240, 200, 70),
+}
+
+local CONFIG_FILE = "Abyss_PerfilConfig.json"
+local HISTORY_FILE = "Abyss_ExtrasHistory.json"
+currentFont = Enum.Font.GothamBold
+
+function loadSharedTheme()
+	if not readfile or not isfile or not isfile(CONFIG_FILE) then return end
+	local ok, raw = pcall(function() return readfile(CONFIG_FILE) end)
+	if not ok or not raw or raw == "" then return end
+	local ok2, data = pcall(function() return HttpService:JSONDecode(raw) end)
+	if not ok2 or type(data) ~= "table" then return end
+	if type(data.CardColor) == "table" then
+		STYLES.Card = Color3.new(data.CardColor[1] or 0.09, data.CardColor[2] or 0.09, data.CardColor[3] or 0.13)
+	end
+	if type(data.StrokeColor) == "table" then
+		STYLES.Stroke = Color3.new(data.StrokeColor[1] or 0.47, data.StrokeColor[2] or 0.35, data.StrokeColor[3] or 1)
+	end
+	if type(data.TextColor) == "table" then
+		STYLES.Text = Color3.new(data.TextColor[1] or 0.94, data.TextColor[2] or 0.95, data.TextColor[3] or 1)
+	end
+end
+
+function applyThemeToPage(pg)
+	if not pg then return end
+	loadSharedTheme()
+	for _, desc in ipairs(pg:GetDescendants()) do
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("TextBox") then
+			if desc:GetAttribute("KeepColor") ~= true then
+				desc.TextColor3 = STYLES.Text
+			end
+			desc.Font = currentFont
+		end
+		if desc:IsA("UIStroke") and desc.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			if desc:GetAttribute("Soft") then
+				desc.Color = STYLES.StrokeSoft
+			else
+				desc.Color = STYLES.Stroke
+			end
+		end
+	end
+end
+
+local function corner(o, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 10)
+	c.Parent = o
+	return c
+end
+
+local function stroke(o, col, th, soft)
+	local s = Instance.new("UIStroke")
+	s.Color = col or STYLES.Stroke
+	s.Thickness = th or 1.2
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	if soft then s:SetAttribute("Soft", true) end
+	s.Parent = o
+	return s
+end
+
+local function pad(o, t, r, b, l)
+	local p = Instance.new("UIPadding")
+	p.PaddingTop = UDim.new(0, t or 0)
+	p.PaddingRight = UDim.new(0, r or t or 0)
+	p.PaddingBottom = UDim.new(0, b or t or 0)
+	p.PaddingLeft = UDim.new(0, l or r or t or 0)
+	p.Parent = o
+	return p
+end
+
+-- ====================== HISTÓRICO ======================
+local history = {} -- { id, title, icon, mode = "page"|"exec", code, created }
+
+local function loadHistory()
+	history = {}
+	if not (readfile and isfile and isfile(HISTORY_FILE)) then return end
+	local ok, raw = pcall(function() return readfile(HISTORY_FILE) end)
+	if not ok or not raw then return end
+	local ok2, data = pcall(function() return HttpService:JSONDecode(raw) end)
+	if ok2 and type(data) == "table" then history = data end
+end
+
+local function saveHistory()
+	if not writefile then return end
+	pcall(function()
+		writefile(HISTORY_FILE, HttpService:JSONEncode(history))
+	end)
+end
+
+loadHistory()
+
+-- ====================== PROPS HELPERS (Robô / Martelo) ======================
+local OwnerName = LP.Name
+local bound = {}
+local boundRemotes = {}
+local toolRunning = false
+local toolConn = nil
+
+local function isChar(v)
+	if not v then return true end
+	if Players:GetPlayerFromCharacter(v) then return true end
+	if v:FindFirstChildOfClass("Humanoid") then return true end
+	local p = v.Parent
+	if p and (Players:GetPlayerFromCharacter(p) or p:FindFirstChildOfClass("Humanoid")) then return true end
+	return false
+end
+
+local function scanProps()
+	local list, seen = {}, {}
+	local function check(v)
+		if seen[v] or isChar(v) then return end
+		local n = tostring(v.Name or "")
+		if n == "Prop" .. OwnerName or (n:sub(1, 4) == "Prop" and n:find(OwnerName, 1, true)) then
+			seen[v] = true
+			table.insert(list, v)
+		end
+	end
+	local wsc = Workspace:FindFirstChild("WorkspaceCom")
+	if wsc then
+		for _, f in ipairs(wsc:GetChildren()) do
+			for _, v in ipairs(f:GetChildren()) do check(v) end
+		end
+	end
+	for _, v in ipairs(Workspace:GetChildren()) do check(v) end
+	return list
+end
+
+local function getRemote(prop)
+	return prop and prop:FindFirstChild("SetCurrentCFrame", true)
+end
+
+local function moveProp(prop, cf)
+	if not prop or not prop.Parent or not cf then return end
+	pcall(function()
+		if prop:IsA("Model") then prop:PivotTo(cf)
+		elseif prop:IsA("BasePart") then prop.CFrame = cf end
+	end)
+	local r = boundRemotes[prop]
+	if r == nil then
+		r = getRemote(prop)
+		boundRemotes[prop] = r or false
+	end
+	if r then
+		pcall(function()
+			if r:IsA("RemoteEvent") then r:FireServer(cf)
+			elseif r:IsA("RemoteFunction") then r:InvokeServer(cf) end
+		end)
+	end
+end
+
+local function bindProps(maxN)
+	bound = {}
+	boundRemotes = {}
+	local list = scanProps()
+	local n = math.min(#list, maxN or 15)
+	for i = 1, n do bound[i] = list[i] end
+	return n
+end
+
+local function stopTool()
+	toolRunning = false
+	if toolConn then toolConn:Disconnect() toolConn = nil end
+end
+
+-- Robô: 15 props em silhueta alta na frente do player
+local function startRobo()
+	stopTool()
+	local n = bindProps(15)
+	if n < 1 then return 0 end
+	toolRunning = true
+	toolConn = RS.Heartbeat:Connect(function()
+		if not toolRunning then return end
+		local char = LP.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not root then return end
+		local baseCF = root.CFrame * CFrame.new(0, 1.2, -2.2)
+		-- silhueta simples (coluna + braços + cabeça)
+		local slots = {
+			Vector3.new(0, 0, 0), Vector3.new(0, 1.2, 0), Vector3.new(0, 2.4, 0), -- corpo
+			Vector3.new(0, 3.5, 0), -- cabeça
+			Vector3.new(-1.4, 2.2, 0), Vector3.new(-2.4, 1.6, 0), Vector3.new(-3.0, 0.8, 0), -- braço L
+			Vector3.new(1.4, 2.2, 0), Vector3.new(2.4, 1.6, 0), Vector3.new(3.0, 0.8, 0), -- braço R
+			Vector3.new(-0.6, -1.1, 0), Vector3.new(-0.6, -2.3, 0), -- perna L
+			Vector3.new(0.6, -1.1, 0), Vector3.new(0.6, -2.3, 0), -- perna R
+			Vector3.new(0, 4.2, 0), -- topo
+		}
+		for i, prop in ipairs(bound) do
+			local off = slots[i] or Vector3.new(0, i * 0.8, 0)
+			moveProp(prop, baseCF * CFrame.new(off))
+		end
+	end)
+	return n
+end
+
+-- Martelo: 20 props formando martelo grande na mão direita
+local function startMartelo()
+	stopTool()
+	local n = bindProps(20)
+	if n < 1 then return 0 end
+	toolRunning = true
+	toolConn = RS.Heartbeat:Connect(function()
+		if not toolRunning then return end
+		local char = LP.Character
+		local hand = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("HumanoidRootPart"))
+		if not hand then return end
+		local baseCF = hand.CFrame * CFrame.new(0, -0.2, -1.5) * CFrame.Angles(math.rad(-20), 0, 0)
+		for i, prop in ipairs(bound) do
+			local t = (i - 1) / math.max(#bound - 1, 1)
+			local along = t * 6 -- cabo
+			local head = (t > 0.75) and Vector3.new(((i % 3) - 1) * 1.1, 0.8, 0) or Vector3.zero
+			moveProp(prop, baseCF * CFrame.new(head.X, head.Y, -along))
+		end
+	end)
+	return n
+end
+
+-- ====================== UI ROOT ======================
+local page = Instance.new("Frame")
+page.Name = "Page_EXTRAS"
+page.Size = UDim2.new(1, 0, 1, 0)
+page.BackgroundColor3 = STYLES.Bg
+page.BorderSizePixel = 0
+page.Visible = false
+page.Parent = tela
+corner(page, 0)
+
+-- header
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 36)
+header.BackgroundColor3 = STYLES.Card
+header.BorderSizePixel = 0
+header.Parent = page
+stroke(header, STYLES.StrokeSoft, 1, true)
+
+local headerTitle = Instance.new("TextLabel")
+headerTitle.Size = UDim2.new(1, -80, 1, 0)
+headerTitle.Position = UDim2.new(0, 12, 0, 0)
+headerTitle.BackgroundTransparency = 1
+headerTitle.Text = "EXTRAS"
+headerTitle.TextColor3 = STYLES.Text
+headerTitle.Font = Enum.Font.GothamBold
+headerTitle.TextSize = 15
+headerTitle.TextXAlignment = Enum.TextXAlignment.Left
+headerTitle.Parent = header
+
+local headerSub = Instance.new("TextLabel")
+headerSub.Size = UDim2.new(1, -20, 0, 12)
+headerSub.Position = UDim2.new(0, 12, 1, -14)
+headerSub.BackgroundTransparency = 1
+headerSub.Text = "arraste · foque o ícone · abra"
+headerSub.TextColor3 = STYLES.Muted
+headerSub.Font = Enum.Font.Gotham
+headerSub.TextSize = 9
+headerSub.TextXAlignment = Enum.TextXAlignment.Left
+headerSub.Parent = header
+
+-- views
+local homeView = Instance.new("Frame")
+homeView.Name = "HomeView"
+homeView.Size = UDim2.new(1, 0, 1, -36)
+homeView.Position = UDim2.new(0, 0, 0, 36)
+homeView.BackgroundTransparency = 1
+homeView.Parent = page
+
+local detailView = Instance.new("Frame")
+detailView.Name = "DetailView"
+detailView.Size = UDim2.new(1, 0, 1, -36)
+detailView.Position = UDim2.new(0, 0, 0, 36)
+detailView.BackgroundTransparency = 1
+detailView.Visible = false
+detailView.Parent = page
+
+local addView = Instance.new("Frame")
+addView.Name = "AddView"
+addView.Size = UDim2.new(1, 0, 1, -36)
+addView.Position = UDim2.new(0, 0, 0, 36)
+addView.BackgroundTransparency = 1
+addView.Visible = false
+addView.Parent = page
+
+local function showView(name)
+	homeView.Visible = name == "home"
+	detailView.Visible = name == "detail"
+	addView.Visible = name == "add"
+end
+
+-- ====================== CARROSSEL ======================
+local ICON = 64
+local GAP = 14
+local icons = {} -- runtime icon frames
+local focusIndex = 1
+local scrollX = 0
+local dragging = false
+local dragStart, scrollStart
+
+local rail = Instance.new("Frame")
+rail.Name = "Rail"
+rail.Size = UDim2.new(1, 0, 0, 120)
+rail.Position = UDim2.new(0, 0, 0.38, -60)
+rail.BackgroundTransparency = 1
+rail.ClipsDescendants = true
+rail.Parent = homeView
+
+local track = Instance.new("Frame")
+track.Name = "Track"
+track.Size = UDim2.new(0, 400, 1, 0)
+track.BackgroundTransparency = 1
+track.Parent = rail
+
+local focusGlow = Instance.new("Frame")
+focusGlow.Name = "FocusGlow"
+focusGlow.Size = UDim2.new(0, 88, 0, 88)
+focusGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+focusGlow.Position = UDim2.new(0.5, 0, 0.45, 0)
+focusGlow.BackgroundColor3 = STYLES.Accent
+focusGlow.BackgroundTransparency = 0.85
+focusGlow.ZIndex = 1
+focusGlow.Parent = rail
+corner(focusGlow, 18)
+stroke(focusGlow, STYLES.Accent, 1.5)
+
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(1, -20, 0, 16)
+hint.Position = UDim2.new(0, 10, 1, -28)
+hint.BackgroundTransparency = 1
+hint.Text = "Centralize o ícone e toque para abrir"
+hint.TextColor3 = STYLES.Muted
+hint.Font = Enum.Font.Gotham
+hint.TextSize = 10
+hint.Parent = homeView
+
+local statusExtra = Instance.new("TextLabel")
+statusExtra.Size = UDim2.new(1, -20, 0, 14)
+statusExtra.Position = UDim2.new(0, 10, 1, -14)
+statusExtra.BackgroundTransparency = 1
+statusExtra.Text = ""
+statusExtra.TextColor3 = STYLES.Accent2
+statusExtra.Font = Enum.Font.Gotham
+statusExtra.TextSize = 10
+statusExtra.Parent = homeView
+
+-- catalog built-in + history
+local catalog = {}
+
+local function rebuildCatalog()
+	catalog = {
+		{ id = "robo", title = "Robô", emoji = "🤖", kind = "builtin", color = Color3.fromRGB(80, 140, 255) },
+		{ id = "martelo", title = "Martelo", emoji = "🔨", kind = "builtin", color = Color3.fromRGB(230, 150, 70) },
+		{ id = "add", title = "Adicionar", emoji = "+", kind = "add", color = Color3.fromRGB(100, 220, 160) },
+	}
+	for _, h in ipairs(history) do
+		table.insert(catalog, {
+			id = h.id,
+			title = h.title or "Script",
+			emoji = h.icon or "📦",
+			kind = "history",
+			mode = h.mode or "exec",
+			code = h.code,
+			color = Color3.fromRGB(160, 120, 255),
+		})
+	end
+end
+
+local function layoutIcons(animated)
+	local n = #icons
+	if n == 0 then return end
+	local railW = rail.AbsoluteSize.X
+	if railW < 10 then railW = 280 end
+	local total = n * (ICON + GAP) - GAP
+	track.Size = UDim2.new(0, math.max(total + railW, railW), 1, 0)
+	-- center focusIndex
+	local center = railW * 0.5
+	local baseX = center - (focusIndex - 0.5) * (ICON + GAP) + scrollX
+	for i, item in ipairs(icons) do
+		local dist = math.abs(i - focusIndex - scrollX / (ICON + GAP))
+		local scale = (i == focusIndex and not dragging) and 1.2 or math.clamp(1.15 - dist * 0.12, 0.82, 1.15)
+		if dragging then
+			local d2 = math.abs((i - 0.5) * (ICON + GAP) + baseX - center)
+			scale = math.clamp(1.25 - d2 / 120, 0.8, 1.25)
+		end
+		local size = ICON * scale
+		local x = baseX + (i - 1) * (ICON + GAP) + (ICON - size) * 0.5
+		local y = (120 - size) * 0.35
+		if animated and not dragging then
+			TweenService:Create(item.frame, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
+				Size = UDim2.new(0, size, 0, size + 18),
+				Position = UDim2.new(0, x, 0, y),
+			}):Play()
+		else
+			item.frame.Size = UDim2.new(0, size, 0, size + 18)
+			item.frame.Position = UDim2.new(0, x, 0, y)
+		end
+		item.btn.Size = UDim2.new(1, 0, 0, size)
+		local isFocus = (i == focusIndex)
+		item.btn.BackgroundColor3 = isFocus and item.data.color or STYLES.Card2
+		item.stroke.Thickness = isFocus and 2 or 1
+		item.stroke.Color = isFocus and STYLES.Stroke or STYLES.StrokeSoft
+	end
+end
+
+local openDetail
+local openAdd
+
+local function nearestIndex()
+	local railW = rail.AbsoluteSize.X
+	if railW < 10 then railW = 280 end
+	local center = railW * 0.5
+	local best, bestD = 1, 1e9
+	for i, item in ipairs(icons) do
+		local cx = item.frame.Position.X.Offset + item.frame.Size.X.Offset * 0.5
+		local d = math.abs(cx - center)
+		if d < bestD then bestD = d best = i end
+	end
+	return best
+end
+
+local function snapTo(i)
+	focusIndex = math.clamp(i, 1, math.max(#icons, 1))
+	scrollX = 0
+	layoutIcons(true)
+end
+
+local function clearIcons()
+	for _, item in ipairs(icons) do
+		if item.frame then item.frame:Destroy() end
+	end
+	icons = {}
+end
+
+local function onIconActivated(idx, data)
+	-- só abre se estiver centralizado
+	if idx ~= focusIndex then
+		snapTo(idx)
+		statusExtra.Text = "Centralize e toque de novo"
+		return
+	end
+	if data.kind == "add" then
+		openAdd()
+		return
+	end
+	if data.kind == "builtin" then
+		openDetail(data)
+		return
+	end
+	if data.kind == "history" then
+		if data.mode == "exec" and data.code then
+			local ok, err = pcall(function()
+				local fn, e = loadstring(data.code)
+				if not fn then error(e or "loadstring fail") end
+				fn()
+			end)
+			statusExtra.Text = ok and ("Executou: " .. (data.title or "?")) or ("Erro: " .. tostring(err))
+		else
+			openDetail(data)
+		end
+	end
+end
+
+local function rebuildIcons()
+	clearIcons()
+	rebuildCatalog()
+	for i, data in ipairs(catalog) do
+		local frame = Instance.new("Frame")
+		frame.Name = "Icon_" .. data.id
+		frame.BackgroundTransparency = 1
+		frame.ZIndex = 2
+		frame.Parent = track
+
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, 0, 0, ICON)
+		btn.BackgroundColor3 = STYLES.Card2
+		btn.Text = data.emoji
+		btn.TextSize = (data.emoji == "+") and 28 or 22
+		btn.TextColor3 = STYLES.Text
+		btn.Font = Enum.Font.GothamBold
+		btn.AutoButtonColor = false
+		btn.Parent = frame
+		corner(btn, 14)
+		local st = stroke(btn, STYLES.StrokeSoft, 1, true)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, 4, 0, 16)
+		lbl.Position = UDim2.new(0, -2, 1, -16)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = data.title
+		lbl.TextColor3 = STYLES.Muted
+		lbl.Font = Enum.Font.Gotham
+		lbl.TextSize = 9
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.Parent = frame
+
+		btn.MouseButton1Click:Connect(function()
+			onIconActivated(i, data)
+		end)
+
+		icons[i] = { frame = frame, btn = btn, stroke = st, data = data }
+	end
+	focusIndex = math.clamp(focusIndex, 1, #icons)
+	layoutIcons(false)
+end
+
+-- drag rail
+rail.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position.X
+		scrollStart = scrollX
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if not dragging then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		scrollX = scrollStart + (input.Position.X - dragStart)
+		layoutIcons(false)
+	end
+end)
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if dragging then
+			dragging = false
+			snapTo(nearestIndex())
+		end
+	end
+end)
+
+-- ====================== DETAIL VIEW ======================
+local detailTitle = Instance.new("TextLabel")
+detailTitle.Size = UDim2.new(1, -50, 0, 22)
+detailTitle.Position = UDim2.new(0, 12, 0, 8)
+detailTitle.BackgroundTransparency = 1
+detailTitle.Text = "Detalhe"
+detailTitle.TextColor3 = STYLES.Text
+detailTitle.Font = Enum.Font.GothamBold
+detailTitle.TextSize = 14
+detailTitle.TextXAlignment = Enum.TextXAlignment.Left
+detailTitle.Parent = detailView
+
+local detailClose = Instance.new("TextButton")
+detailClose.Size = UDim2.new(0, 28, 0, 28)
+detailClose.Position = UDim2.new(1, -36, 0, 6)
+detailClose.BackgroundColor3 = STYLES.Red
+detailClose.Text = "X"
+detailClose.TextColor3 = Color3.new(1, 1, 1)
+detailClose.Font = Enum.Font.GothamBold
+detailClose.TextSize = 12
+detailClose.Parent = detailView
+corner(detailClose, 8)
+detailClose.MouseButton1Click:Connect(function()
+	stopTool()
+	showView("home")
+	headerTitle.Text = "EXTRAS"
+end)
+
+local detailBody = Instance.new("ScrollingFrame")
+detailBody.Size = UDim2.new(1, -16, 1, -44)
+detailBody.Position = UDim2.new(0, 8, 0, 40)
+detailBody.BackgroundColor3 = STYLES.Card
+detailBody.BorderSizePixel = 0
+detailBody.ScrollBarThickness = 4
+detailBody.ScrollBarImageColor3 = STYLES.Stroke
+detailBody.CanvasSize = UDim2.new(0, 0, 0, 220)
+detailBody.Parent = detailView
+corner(detailBody, 12)
+stroke(detailBody, STYLES.StrokeSoft, 1, true)
+pad(detailBody, 10, 10, 10, 10)
+
+local function clearDetailBody()
+	for _, c in ipairs(detailBody:GetChildren()) do
+		if not c:IsA("UICorner") and not c:IsA("UIStroke") and not c:IsA("UIPadding") then
+			c:Destroy()
+		end
+	end
+end
+
+local function dbtn(text, y, col, cb)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -8, 0, 30)
+	b.Position = UDim2.new(0, 4, 0, y)
+	b.BackgroundColor3 = col
+	b.Text = text
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.Parent = detailBody
+	corner(b, 8)
+	b.MouseButton1Click:Connect(cb)
+	return b
+end
+
+local function dlabel(text, y)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, -8, 0, 18)
+	l.Position = UDim2.new(0, 4, 0, y)
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextColor3 = STYLES.Muted
+	l.Font = Enum.Font.Gotham
+	l.TextSize = 11
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = detailBody
+	return l
+end
+
+openDetail = function(data)
+	clearDetailBody()
+	showView("detail")
+	detailTitle.Text = (data.emoji or "") .. "  " .. (data.title or "Extra")
+	headerTitle.Text = data.title or "Extra"
+
+	if data.id == "robo" then
+		dlabel("Usa até 15 props · silhueta na sua frente", 0)
+		local st = dlabel("Parado", 22)
+		dbtn("▶ Iniciar Robô", 50, STYLES.Accent, function()
+			local n = startRobo()
+			st.Text = n > 0 and ("Robô ON · " .. n .. " props") or "Nenhum prop seu no mapa"
+			st.TextColor3 = n > 0 and STYLES.Green or STYLES.Red
+		end)
+		dbtn("⏹ Parar", 88, STYLES.Red, function()
+			stopTool()
+			st.Text = "Parado"
+			st.TextColor3 = STYLES.Muted
+		end)
+		dbtn("📦 Re-scan props", 126, STYLES.Card2, function()
+			local n = bindProps(15)
+			st.Text = "Props: " .. n
+			st.TextColor3 = STYLES.Accent2
+		end)
+		detailBody.CanvasSize = UDim2.new(0, 0, 0, 180)
+	elseif data.id == "martelo" then
+		dlabel("Usa até 20 props · cabo na mão direita", 0)
+		local st = dlabel("Parado", 22)
+		dbtn("▶ Iniciar Martelo", 50, STYLES.Orange, function()
+			local n = startMartelo()
+			st.Text = n > 0 and ("Martelo ON · " .. n .. " props") or "Nenhum prop seu no mapa"
+			st.TextColor3 = n > 0 and STYLES.Green or STYLES.Red
+		end)
+		dbtn("⏹ Parar", 88, STYLES.Red, function()
+			stopTool()
+			st.Text = "Parado"
+			st.TextColor3 = STYLES.Muted
+		end)
+		dbtn("📦 Re-scan props", 126, STYLES.Card2, function()
+			local n = bindProps(20)
+			st.Text = "Props: " .. n
+			st.TextColor3 = STYLES.Accent2
+		end)
+		detailBody.CanvasSize = UDim2.new(0, 0, 0, 180)
+	elseif data.kind == "history" then
+		dlabel("Modo: " .. (data.mode == "page" and "Página (funções)" or "Executor"), 0)
+		dlabel("Script salvo no histórico", 20)
+		if data.mode == "exec" or data.code then
+			dbtn("▶ Executar agora", 50, STYLES.Green, function()
+				local ok, err = pcall(function()
+					local fn, e = loadstring(data.code or "")
+					if not fn then error(e or "fail") end
+					fn()
+				end)
+				statusExtra.Text = ok and "Executado" or tostring(err)
+			end)
+		end
+		dbtn("🗑 Remover do histórico", 90, STYLES.Red, function()
+			for i = #history, 1, -1 do
+				if history[i].id == data.id then table.remove(history, i) end
+			end
+			saveHistory()
+			rebuildIcons()
+			showView("home")
+			headerTitle.Text = "EXTRAS"
+			statusExtra.Text = "Removido"
+		end)
+		detailBody.CanvasSize = UDim2.new(0, 0, 0, 150)
+	end
+end
+
+-- ====================== ADD VIEW ======================
+local addTitle = Instance.new("TextLabel")
+addTitle.Size = UDim2.new(1, -50, 0, 22)
+addTitle.Position = UDim2.new(0, 12, 0, 6)
+addTitle.BackgroundTransparency = 1
+addTitle.Text = "+  Adicionar script"
+addTitle.TextColor3 = STYLES.Text
+addTitle.Font = Enum.Font.GothamBold
+addTitle.TextSize = 14
+addTitle.TextXAlignment = Enum.TextXAlignment.Left
+addTitle.Parent = addView
+
+local addClose = Instance.new("TextButton")
+addClose.Size = UDim2.new(0, 28, 0, 28)
+addClose.Position = UDim2.new(1, -36, 0, 6)
+addClose.BackgroundColor3 = STYLES.Red
+addClose.Text = "X"
+addClose.TextColor3 = Color3.new(1, 1, 1)
+addClose.Font = Enum.Font.GothamBold
+addClose.TextSize = 12
+addClose.Parent = addView
+corner(addClose, 8)
+addClose.MouseButton1Click:Connect(function()
+	showView("home")
+	headerTitle.Text = "EXTRAS"
+end)
+
+local nameBox = Instance.new("TextBox")
+nameBox.Size = UDim2.new(1, -24, 0, 28)
+nameBox.Position = UDim2.new(0, 12, 0, 36)
+nameBox.BackgroundColor3 = STYLES.Card
+nameBox.PlaceholderText = "Nome do ícone"
+nameBox.Text = ""
+nameBox.TextColor3 = STYLES.Text
+nameBox.PlaceholderColor3 = STYLES.Muted
+nameBox.Font = Enum.Font.Gotham
+nameBox.TextSize = 12
+nameBox.ClearTextOnFocus = false
+nameBox.Parent = addView
+corner(nameBox, 8)
+stroke(nameBox, STYLES.StrokeSoft, 1, true)
+pad(nameBox, 0, 8, 0, 8)
+
+local codeBox = Instance.new("TextBox")
+codeBox.Size = UDim2.new(1, -24, 0, 110)
+codeBox.Position = UDim2.new(0, 12, 0, 70)
+codeBox.BackgroundColor3 = STYLES.Card
+codeBox.PlaceholderText = "Cole o script aqui..."
+codeBox.Text = ""
+codeBox.TextColor3 = STYLES.Text
+codeBox.PlaceholderColor3 = STYLES.Muted
+codeBox.Font = Enum.Font.Code
+codeBox.TextSize = 10
+codeBox.TextXAlignment = Enum.TextXAlignment.Left
+codeBox.TextYAlignment = Enum.TextYAlignment.Top
+codeBox.ClearTextOnFocus = false
+codeBox.TextWrapped = true
+codeBox.MultiLine = true
+codeBox.Parent = addView
+corner(codeBox, 8)
+stroke(codeBox, STYLES.StrokeSoft, 1, true)
+pad(codeBox, 6, 6, 6, 6)
+
+local modePage = true -- true=page, false=exec
+local modeBtn = Instance.new("TextButton")
+modeBtn.Size = UDim2.new(1, -24, 0, 28)
+modeBtn.Position = UDim2.new(0, 12, 0, 188)
+modeBtn.BackgroundColor3 = STYLES.Card2
+modeBtn.Text = "Modo: PÁGINA (abre funções)"
+modeBtn.TextColor3 = STYLES.Text
+modeBtn.Font = Enum.Font.GothamBold
+modeBtn.TextSize = 11
+modeBtn.Parent = addView
+corner(modeBtn, 8)
+stroke(modeBtn, STYLES.Accent, 1)
+modeBtn.MouseButton1Click:Connect(function()
+	modePage = not modePage
+	modeBtn.Text = modePage and "Modo: PÁGINA (abre funções)" or "Modo: EXECUTOR (só roda)"
+end)
+
+local previewBtn = Instance.new("TextButton")
+previewBtn.Size = UDim2.new(0.48, -14, 0, 30)
+previewBtn.Position = UDim2.new(0, 12, 0, 224)
+previewBtn.BackgroundColor3 = STYLES.Accent2
+previewBtn.Text = "Testar load"
+previewBtn.TextColor3 = Color3.new(1, 1, 1)
+previewBtn.Font = Enum.Font.GothamBold
+previewBtn.TextSize = 11
+previewBtn.Parent = addView
+corner(previewBtn, 8)
+
+local acceptBtn = Instance.new("TextButton")
+acceptBtn.Size = UDim2.new(0.48, -14, 0, 30)
+acceptBtn.Position = UDim2.new(0.52, 2, 0, 224)
+acceptBtn.BackgroundColor3 = STYLES.Green
+acceptBtn.Text = "Aceitar → histórico"
+acceptBtn.TextColor3 = Color3.new(1, 1, 1)
+acceptBtn.Font = Enum.Font.GothamBold
+acceptBtn.TextSize = 11
+acceptBtn.Parent = addView
+corner(acceptBtn, 8)
+
+local addStatus = Instance.new("TextLabel")
+addStatus.Size = UDim2.new(1, -24, 0, 16)
+addStatus.Position = UDim2.new(0, 12, 0, 258)
+addStatus.BackgroundTransparency = 1
+addStatus.Text = ""
+addStatus.TextColor3 = STYLES.Muted
+addStatus.Font = Enum.Font.Gotham
+addStatus.TextSize = 10
+addStatus.TextXAlignment = Enum.TextXAlignment.Left
+addStatus.Parent = addView
+
+previewBtn.MouseButton1Click:Connect(function()
+	local src = codeBox.Text or ""
+	if src == "" then addStatus.Text = "Cole um script primeiro" return end
+	local fn, err = loadstring(src)
+	addStatus.Text = fn and "OK — script carrega" or ("Erro: " .. tostring(err))
+	addStatus.TextColor3 = fn and STYLES.Green or STYLES.Red
+end)
+
+acceptBtn.MouseButton1Click:Connect(function()
+	local src = codeBox.Text or ""
+	local title = (nameBox.Text ~= "" and nameBox.Text) or "Script"
+	if src == "" then
+		addStatus.Text = "Cole um script"
+		addStatus.TextColor3 = STYLES.Red
+		return
+	end
+	local fn, err = loadstring(src)
+	if not fn then
+		addStatus.Text = "Não salvou — erro: " .. tostring(err)
+		addStatus.TextColor3 = STYLES.Red
+		return
+	end
+	table.insert(history, {
+		id = "h_" .. tostring(os.clock()):gsub("%.", "") .. "_" .. math.random(100,999),
+		title = title,
+		icon = "📦",
+		mode = modePage and "page" or "exec",
+		code = src,
+		created = os.time(),
+	})
+	saveHistory()
+	rebuildIcons()
+	nameBox.Text = ""
+	codeBox.Text = ""
+	showView("home")
+	headerTitle.Text = "EXTRAS"
+	statusExtra.Text = "Salvo no histórico: " .. title
+	snapTo(#icons)
+end)
+
+openAdd = function()
+	showView("add")
+	headerTitle.Text = "Adicionar"
+	addStatus.Text = ""
+end
+
+-- ====================== HITBOX ABA ======================
+local function getHitbox(abaName)
+	local aba = base:FindFirstChild(abaName)
+	if aba then return aba:FindFirstChild("Hitbox") end
+	return nil
+end
+
+local hitExtra = getHitbox("aba de extras")
+if hitExtra then
+	hitExtra.MouseButton1Click:Connect(function()
+		abyssShowPage("EXTRAS", page)
+		showView("home")
+		headerTitle.Text = "EXTRAS"
+		task.defer(function()
+			layoutIcons(true)
+		end)
+	end)
+end
+
+-- init
+rebuildIcons()
+abyssShowPage("EXTRAS", page)
+showView("home")
+if page then applyThemeToPage(page) end
+
+-- relayout when size known
+task.spawn(function()
+	for _ = 1, 10 do
+		task.wait(0.15)
+		layoutIcons(true)
+	end
+end)
+
+print("Abyss DIE — Aba EXTRAS v2 (hub ícones + Robô + Martelo + histórico)")
