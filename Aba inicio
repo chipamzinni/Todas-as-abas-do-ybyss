@@ -1,0 +1,1977 @@
+-- [[ ABYSS DIE - APENAS ABA INÍCIO (PADRAO) ]]
+-- Execute DEPOIS do DIE v6
+-- Presets + Anti-Seat + Assento + Spawn + Câmera + Nanotech (trenzinho no arraste)
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+local RS = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local dieGui = CoreGui:WaitForChild("DIE_Interface", 10)
+if not dieGui then warn("DIE não encontrado!") return end
+local base = dieGui:WaitForChild("Base principal")
+local tela = base:WaitForChild("tela")
+tela.ClipsDescendants = true
+
+local oldPage = tela:FindFirstChild("Page_PADRAO")
+if oldPage then oldPage:Destroy() end
+if _G.AbyssDIETabs and _G.AbyssDIETabs.pages then _G.AbyssDIETabs.pages["PADRAO"] = nil end
+
+local oldHud = CoreGui:FindFirstChild("AbyssNanoHUD")
+if oldHud then oldHud:Destroy() end
+local oldEx = CoreGui:FindFirstChild("AbyssExplodeBar")
+if oldEx then oldEx:Destroy() end
+local oldAim = CoreGui:FindFirstChild("AbyssExplodeAim")
+if oldAim then oldAim:Destroy() end
+local oldInv = CoreGui:FindFirstChild("AbyssPropInventory")
+if oldInv then oldInv:Destroy() end
+if _G.AbyssSeatCamConn then pcall(function() _G.AbyssSeatCamConn:Disconnect() end) end
+if _G.AbyssSeatTrapConn then pcall(function() _G.AbyssSeatTrapConn:Disconnect() end) end
+if _G.AbyssNanoConn then pcall(function() _G.AbyssNanoConn:Disconnect() end) end
+if _G.AbyssNanoInput then pcall(function() _G.AbyssNanoInput:Disconnect() end) end
+if _G.AbyssNanoInputEnd then pcall(function() _G.AbyssNanoInputEnd:Disconnect() end) end
+if _G.AbyssNanoInputChanged then pcall(function() _G.AbyssNanoInputChanged:Disconnect() end) end
+
+_G.AbyssDIETabs = _G.AbyssDIETabs or { pages = {}, current = nil }
+_G.AbyssShared = _G.AbyssShared or {
+	petMode = false, buildScale = 1, followTargetName = LP.Name, CurrentBuild = "B2_Spirit",
+}
+
+local function abyssShowPage(pageName, pg)
+	if pg and pg.Parent then _G.AbyssDIETabs.pages[pageName] = pg end
+	_G.AbyssDIETabs.current = pageName
+	for name, p in pairs(_G.AbyssDIETabs.pages) do
+		if p and p.Parent then p.Visible = (name == pageName) end
+	end
+	for _, c in ipairs(tela:GetChildren()) do
+		if c:IsA("ScrollingFrame") or (c:IsA("Frame") and tostring(c.Name):sub(1,5) == "Page_") then
+			local reg = false
+			for _, p in pairs(_G.AbyssDIETabs.pages) do if p == c then reg = true break end end
+			if not reg then c.Visible = false end
+		end
+	end
+	if pg and pg.Parent then
+		pg.Visible = true
+		if applyThemeToPage then pcall(applyThemeToPage, pg) end
+	end
+end
+
+local STYLES = {
+	CardColor = Color3.fromRGB(18, 18, 22),
+	StrokeColor = Color3.fromRGB(0, 140, 255),
+	TextColor = Color3.fromRGB(245, 245, 255),
+	AccentColor = Color3.fromRGB(0, 100, 220),
+	GreenColor = Color3.fromRGB(40, 180, 80),
+	RedColor = Color3.fromRGB(180, 40, 40),
+}
+
+local CONFIG_FILE = "Abyss_PerfilConfig.json"
+currentFont = Enum.Font.SourceSansBold
+
+function loadSharedTheme()
+	if not readfile or not isfile or not isfile(CONFIG_FILE) then return end
+	local ok, raw = pcall(function() return readfile(CONFIG_FILE) end)
+	if not ok or not raw or raw == "" then return end
+	local HS = game:GetService("HttpService")
+	local ok2, data = pcall(function() return HS:JSONDecode(raw) end)
+	if not ok2 or type(data) ~= "table" then return end
+	if type(data.CardColor) == "table" then
+		STYLES.CardColor = Color3.new(data.CardColor[1] or 0.07, data.CardColor[2] or 0.07, data.CardColor[3] or 0.09)
+	end
+	if type(data.StrokeColor) == "table" then
+		STYLES.StrokeColor = Color3.new(data.StrokeColor[1] or 0, data.StrokeColor[2] or 0.55, data.StrokeColor[3] or 1)
+	end
+	if type(data.TextColor) == "table" then
+		STYLES.TextColor = Color3.new(data.TextColor[1] or 0.96, data.TextColor[2] or 0.96, data.TextColor[3] or 1)
+	end
+	local fonts = { Enum.Font.SourceSans, Enum.Font.SourceSansBold, Enum.Font.Gotham, Enum.Font.GothamBold, Enum.Font.Code, Enum.Font.Ubuntu }
+	if type(data.fontIdx) == "number" and fonts[data.fontIdx] then currentFont = fonts[data.fontIdx] end
+end
+
+function applyThemeToPage(pg)
+	if not pg then return end
+	loadSharedTheme()
+	for _, desc in ipairs(pg:GetDescendants()) do
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("TextBox") then
+			desc.TextColor3 = STYLES.TextColor
+			desc.Font = currentFont
+			for _, child in ipairs(desc:GetChildren()) do
+				if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then child.Color = STYLES.StrokeColor end
+			end
+		elseif desc:IsA("UIStroke") and desc.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			desc.Color = STYLES.StrokeColor
+		elseif desc:IsA("ScrollingFrame") then
+			desc.ScrollBarImageColor3 = STYLES.StrokeColor
+		end
+		if (desc:IsA("TextButton") or desc:IsA("TextBox") or desc:IsA("Frame")) and desc.BackgroundTransparency < 0.5 then
+			local c = desc.BackgroundColor3
+			local isAction = (c.G > 0.5 and c.R < 0.5) or (c.R > 0.5 and c.G < 0.5)
+			if not isAction then desc.BackgroundColor3 = STYLES.CardColor end
+		end
+	end
+end
+
+local OwnerName = LP.Name
+local petMode = false
+local buildScale = 1
+local antiSeatEnabled = false
+local boundProps = {}
+local boundPropRemotes = {}
+local lastAppliedColors = {}
+local CurrentBuild = "B2_Spirit"
+local PresetIndex = 1
+
+local BuildPresets = {
+	["B2_Spirit"] = {
+		Vector3.new(0,0,0), Vector3.new(-3,0,2), Vector3.new(3,0,2), Vector3.new(-6,0,4), Vector3.new(6,0,4),
+		Vector3.new(-9,0,6), Vector3.new(9,0,6), Vector3.new(0,1,-2), Vector3.new(0,1,2), Vector3.new(0,1,6),
+		Vector3.new(-4,2,0), Vector3.new(4,2,0), Vector3.new(-2,0,0), Vector3.new(2,0,0), Vector3.new(0,0,5)
+	},
+	["Asas"] = {
+		Vector3.new(0,1,1), Vector3.new(-2,1.5,1.2), Vector3.new(-4,2.5,1.5), Vector3.new(-6,3.8,2.0), Vector3.new(-8,5.0,2.5),
+		Vector3.new(2,1.5,1.2), Vector3.new(4,2.5,1.5), Vector3.new(6,3.8,2.0), Vector3.new(8,5.0,2.5), Vector3.new(0,3,2)
+	},
+	["Orbita"] = {
+		Vector3.new(7,0,0), Vector3.new(6.4,0,2.8), Vector3.new(4.9,0,5.0), Vector3.new(2.5,0,6.5), Vector3.new(0,0,7),
+		Vector3.new(-2.5,0,6.5), Vector3.new(-4.9,0,5.0), Vector3.new(-6.4,0,2.8), Vector3.new(-7,0,0), Vector3.new(-6.4,0,-2.8)
+	},
+	["Torre"] = {
+		Vector3.new(0,2,0), Vector3.new(0,4,0), Vector3.new(0,6,0), Vector3.new(0,8,0), Vector3.new(0,10,0),
+		Vector3.new(0,12,0), Vector3.new(0,14,0), Vector3.new(0,16,0), Vector3.new(0,18,0), Vector3.new(0,20,0)
+	},
+	["Tornado"] = {
+		Vector3.new(1,1,0), Vector3.new(0,2,1.5), Vector3.new(-2,3,0), Vector3.new(0,4,-2.5), Vector3.new(3,5,0),
+		Vector3.new(0,6,3.5), Vector3.new(-4,7,0), Vector3.new(0,8,-4.5), Vector3.new(5,9,0), Vector3.new(0,10,5.5)
+	},
+	["Rabo"] = {
+		Vector3.new(0,-0.5,1.5), Vector3.new(0,-1,3.0), Vector3.new(0,-1.2,4.5), Vector3.new(0,-0.8,6.0), Vector3.new(0,0.2,7.5),
+		Vector3.new(0,1.2,9.0), Vector3.new(0,2.5,10.5), Vector3.new(0,4.0,12.0), Vector3.new(0,5.8,13.5), Vector3.new(0,7.8,15.0)
+	},
+	["Robo_Gigante"] = {
+		Vector3.new(0,10,0), Vector3.new(0,8,0), Vector3.new(0,6,0), Vector3.new(0,4,0), Vector3.new(0,2,0),
+		Vector3.new(-2,8,0), Vector3.new(2,8,0), Vector3.new(-4,8,0), Vector3.new(4,8,0), Vector3.new(0,12,0)
+	},
+	["Dino_Rex"] = {
+		Vector3.new(0,6,-5), Vector3.new(0,5,-5.5), Vector3.new(0,5,-3), Vector3.new(0,4,-1), Vector3.new(0,3.5,1),
+		Vector3.new(0,3,3), Vector3.new(0,2,5), Vector3.new(0,1,7), Vector3.new(-1.5,2,-1), Vector3.new(1.5,2,-1)
+	}
+}
+local PresetKeys = {"B2_Spirit", "Asas", "Orbita", "Torre", "Tornado", "Rabo", "Robo_Gigante", "Dino_Rex"}
+
+local function isCharacterOrPlayer(v)
+	if not v then return true end
+	if Players:GetPlayerFromCharacter(v) then return true end
+	if v:FindFirstChildOfClass("Humanoid") then return true end
+	if v:IsA("BasePart") and (v.Name == "HumanoidRootPart" or v.Name == "Head" or v.Name == "Torso" or v.Name == "UpperTorso") then return true end
+	local parent = v.Parent
+	if parent then
+		if Players:GetPlayerFromCharacter(parent) then return true end
+		if parent:FindFirstChildOfClass("Humanoid") then return true end
+	end
+	return false
+end
+
+local function scanMapProps()
+	local props, added = {}, {}
+	local targetName = "Prop" .. OwnerName
+	local function checkAndAdd(v)
+		if added[v] then return end
+		if isCharacterOrPlayer(v) then return end
+		local n = tostring(v.Name or "")
+		if n == targetName or (n:sub(1,4) == "Prop" and n:find(OwnerName,1,true)) then
+			added[v] = true
+			table.insert(props, v)
+		end
+	end
+	local wsCom = workspace:FindFirstChild("WorkspaceCom")
+	if wsCom then
+		for _, folder in ipairs(wsCom:GetChildren()) do
+			for _, v in ipairs(folder:GetChildren()) do checkAndAdd(v) end
+		end
+	end
+	for _, v in ipairs(workspace:GetChildren()) do checkAndAdd(v) end
+	return props
+end
+
+local function rebindPropsToBuild()
+	boundProps = {}
+	boundPropRemotes = {}
+	local offsets = BuildPresets[CurrentBuild]
+	if not offsets then return end
+	local availableProps = scanMapProps()
+	local usedProps = {}
+	for idx = 1, #offsets do
+		for _, prop in ipairs(availableProps) do
+			if not usedProps[prop] then
+				usedProps[prop] = true
+				boundProps[idx] = prop
+				local cfR = prop:FindFirstChild("SetCurrentCFrame", true)
+				if cfR then boundPropRemotes[prop] = cfR end
+				break
+			end
+		end
+	end
+end
+
+local CONTENT_WIDTH, BTN_H, PAD_Y = 0.90, 20, 3
+local function applyStyle(inst, r, hasStroke, col)
+	if r then local c = inst:FindFirstChildOfClass("UICorner") or Instance.new("UICorner") c.CornerRadius = UDim.new(0,r) c.Parent = inst end
+	if hasStroke then
+		local s
+		for _, ch in ipairs(inst:GetChildren()) do
+			if ch:IsA("UIStroke") and ch.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then s = ch break end
+		end
+		if not s then s = Instance.new("UIStroke") s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border s.Parent = inst end
+		s.Color = col or STYLES.StrokeColor
+		s.Thickness = 1
+	end
+end
+local function createStyledBtn(text, parent, h, strokeCol)
+	local btn = Instance.new("TextButton")
+	btn.Text, btn.Size = text, UDim2.new(CONTENT_WIDTH,0,0,h or BTN_H)
+	btn.BackgroundColor3, btn.TextColor3 = STYLES.CardColor, STYLES.TextColor
+	btn.Font, btn.TextSize, btn.TextWrapped, btn.AutoButtonColor = Enum.Font.SourceSansBold, 10, true, true
+	btn.Parent = parent
+	applyStyle(btn, 4, true, strokeCol)
+	return btn
+end
+local function createLabel(text, parent, h, fs)
+	local lbl = Instance.new("TextLabel")
+	lbl.Text, lbl.Size = text, UDim2.new(CONTENT_WIDTH,0,0,h or 14)
+	lbl.BackgroundTransparency, lbl.TextColor3 = 1, STYLES.TextColor
+	lbl.Font, lbl.TextSize, lbl.TextWrapped, lbl.TextXAlignment = Enum.Font.SourceSans, fs or 10, true, Enum.TextXAlignment.Center
+	lbl.Parent = parent
+	return lbl
+end
+
+local page = Instance.new("ScrollingFrame")
+page.Name = "Page_PADRAO"
+page.Size = UDim2.new(1,-10,1,-28)
+page.Position = UDim2.new(0,5,0,22)
+page.BackgroundTransparency = 1
+page.BorderSizePixel = 0
+page.ScrollBarThickness = 3
+page.ScrollBarImageColor3 = STYLES.StrokeColor
+page.CanvasSize = UDim2.new(0,0,0,0)
+page.Visible = true
+page.Parent = tela
+abyssShowPage("PADRAO", page)
+
+local pad = Instance.new("UIPadding")
+pad.PaddingTop = UDim.new(0,2) pad.PaddingBottom = UDim.new(0,8)
+pad.PaddingLeft = UDim.new(0,6) pad.PaddingRight = UDim.new(0,6)
+pad.Parent = page
+
+local layout = Instance.new("UIListLayout")
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Padding = UDim.new(0, PAD_Y)
+layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+layout.Parent = page
+layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	page.CanvasSize = UDim2.new(0,0,0, layout.AbsoluteContentSize.Y + 12)
+end)
+
+createLabel("🏠 INÍCIO — PRESETS", page, 14, 9)
+
+local PresetBtn = createStyledBtn("PRESET: B2_SPIRIT", page, BTN_H)
+PresetBtn.MouseButton1Click:Connect(function()
+	PresetIndex = (PresetIndex % #PresetKeys) + 1
+	CurrentBuild = PresetKeys[PresetIndex]
+	PresetBtn.Text = "PRESET: " .. string.upper(CurrentBuild)
+	lastAppliedColors = {}
+	petMode = true
+	rebindPropsToBuild()
+	_G.AbyssShared.CurrentBuild = CurrentBuild
+	_G.AbyssShared.petMode = true
+end)
+
+local AntiSeatBtn = createStyledBtn("🚫 ANTI-SEAT: OFF", page, BTN_H, STYLES.RedColor)
+local function updateAntiSeatState()
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum:SetStateEnabled(Enum.HumanoidStateType.Seated, not antiSeatEnabled)
+		if antiSeatEnabled and hum.Sit then hum.Sit = false end
+	end
+end
+AntiSeatBtn.MouseButton1Click:Connect(function()
+	antiSeatEnabled = not antiSeatEnabled
+	if antiSeatEnabled then
+		AntiSeatBtn.Text = "✅ ANTI-SEAT: ON"
+		AntiSeatBtn.BackgroundColor3 = STYLES.GreenColor
+	else
+		AntiSeatBtn.Text = "🚫 ANTI-SEAT: OFF"
+		AntiSeatBtn.BackgroundColor3 = STYLES.CardColor
+	end
+	updateAntiSeatState()
+end)
+
+-- ====================== PROPS / NANO ======================
+local SEAT_PROPS = {
+	{ name = "FurnitureCouchBrown", category = "Furniture", label = "Sofá Marrom" },
+	{ name = "CastleFancyBed", category = "Furniture", label = "Cama Fancy" },
+	{ name = "FurnitureBleachers", category = "Furniture", label = "Arquibancada" },
+	{ name = "Summer2026SlipAndSlide", category = "Carnival", label = "Tobogã 2026" },
+	{ name = "Summer2026Trampoline", category = "Carnival", label = "Trampolim 2026" },
+	{ name = "CRTTV", category = "Screens", label = "CRT TV" },
+	{ name = "Block1", category = "Building", label = "Block1" },
+}
+local seatPropIndex = 1
+local seatMode = "puxar"
+local seatDest = "player"
+local SEAT_PRESO_CF = CFrame.new(1221.18, 53.76, 1291.17)
+local seatSelected = {}
+local seatTrapProps = {}
+local seatSpawning = false
+local seatArmed = false
+local seatStatusLbl
+local SeatArmBtn
+local SeatPropLabel
+local SeatCamBtn
+local SeatDestBtn
+local CamNoclipBtn
+local CamRotBtn
+local OrbitDistBtn
+
+local freeSpawnProps = {}
+local freeSpawnSeq = 0
+local seatSpawnLockAt = 0
+local camFollowEnabled = false
+local camFollowProps = {}
+local camRelOffset = CFrame.new(0, -0.5, -5)
+local camRot90 = 0
+local camNoclipEnabled = false
+local camFollowOther = false -- true = visão do player selecionado na lista
+local CamTargetBtn
+
+local nanoEnabled = false
+local nanoColorIndex = 1
+local NANO_COLORS = {
+	{ name = "Azul", c = Color3.fromRGB(40, 140, 255) },
+	{ name = "Verde", c = Color3.fromRGB(40, 220, 100) },
+	{ name = "Amarelo", c = Color3.fromRGB(255, 220, 40) },
+	{ name = "Vermelho", c = Color3.fromRGB(255, 50, 50) },
+	{ name = "Roxo", c = Color3.fromRGB(180, 60, 255) },
+	{ name = "Ciano", c = Color3.fromRGB(40, 240, 255) },
+	{ name = "Rosa", c = Color3.fromRGB(255, 80, 180) },
+	{ name = "Branco", c = Color3.fromRGB(240, 240, 255) },
+}
+local nanoTrailProps = {}
+local nanoPath = {}
+local nanoCurrentPos = {}
+local nanoVel = {}
+local NANO_PATH_MAX = 180
+local nanoDragging = false
+local nanoWebMode = false
+local nanoWebHolding = false
+local nanoWebTip = nil
+local lastTapTime = 0
+local DOUBLE_TAP_MS = 0.32
+local lastPathPos = nil
+local lastPathTime = 0
+local lastDragSpeed = 0
+local mouse = LP:GetMouse()
+local auraPhase = 0
+local orbitRadius = 5.5
+local ORBIT_PRESETS = {3.5, 5.5, 8, 11, 15}
+local orbitPresetIdx = 2
+local tipFlingUntil = 0
+local tipFlingVictim = nil
+local WEB_MAX_HEIGHT = 70 -- limite acima do player pro céu
+
+local explodeMode = false
+local explodeCharging = false
+local explodeChargeStart = 0
+local EXPLODE_CHARGE_TIME = 1.5
+local explodeBodies = {}
+local explodeActive = false
+local ExplodeBtn
+local ExplodeReturnBtn
+local explodeBarGui, explodeBarFill, explodeBarBG, explodeBarLabel
+local explodeAimGui, explodeAimBtn
+
+local function seatSelectedCount()
+	local n = 0
+	for plr in pairs(seatSelected) do
+		if plr and plr.Parent then n = n + 1 else seatSelected[plr] = nil end
+	end
+	return n
+end
+local function seatGetSelectedList()
+	local list = {}
+	for plr in pairs(seatSelected) do
+		if plr and plr.Parent and plr ~= LP then table.insert(list, plr) end
+	end
+	return list
+end
+
+local function seatGetPlacePos(index)
+	local char = LP.Character
+	if not char then return nil end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return nil end
+	local row = math.floor((index - 1) / 4)
+	local col = (index - 1) % 4
+	local xOffset = (col - 1.5) * 5
+	local zOffset = 8 + row * 5
+	local yBoost = 12 + row * 3
+	local basePos = hrp.Position + hrp.CFrame.LookVector * zOffset + hrp.CFrame.RightVector * xOffset + Vector3.new(0, yBoost, 0)
+	return basePos, Workspace.Terrain
+end
+
+local function seatEquipPropMaker()
+	local char = LP.Character
+	if not char then return nil end
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return nil end
+	local tool = char:FindFirstChild("PropMaker")
+	if tool then return tool end
+	local backpack = LP:FindFirstChild("Backpack")
+	if backpack then
+		tool = backpack:FindFirstChild("PropMaker")
+		if tool then
+			humanoid:EquipTool(tool)
+			task.wait(0.25)
+			return char:FindFirstChild("PropMaker")
+		end
+	end
+	return nil
+end
+
+local function seatPlaceOneProp(propData, index)
+	local tool = seatEquipPropMaker()
+	if not tool then return false end
+	local tmake = tool:FindFirstChild("Tool_PropMake")
+	if not tmake then return false end
+	local pos, chao = seatGetPlacePos(index)
+	if not pos then return false end
+	pcall(function()
+		local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+		if remotes and remotes:FindFirstChild("TelemetryClientInteraction") then
+			remotes.TelemetryClientInteraction:FireServer("filterClick", {
+				name = propData.name, itemType = "Props", filter = "All"
+			})
+		end
+	end)
+	task.wait(0.12)
+	pcall(function()
+		local RE = ReplicatedStorage:FindFirstChild("RE")
+		if RE then
+			local clearTools = RE:FindFirstChild("1Clea1rTool1s")
+			if clearTools then
+				clearTools:FireServer("RequestingPropName", propData.name, propData.category)
+				task.wait(0.08)
+				clearTools:FireServer("RequestingPropName", propData.name, propData.category)
+			end
+		end
+	end)
+	task.wait(0.28)
+	local jitter = Vector3.new((index % 5) * 2.5 - 5, 2 + (index % 3), (index % 4) * 2)
+	pcall(function() tmake:FireServer(chao or Workspace.Terrain, pos + jitter) end)
+	return true
+end
+
+local function seatMoveProp(prop, targetCF)
+	if not prop or not prop.Parent then return end
+	pcall(function()
+		if prop:IsA("Model") then prop:PivotTo(targetCF)
+		elseif prop:IsA("BasePart") then prop.CFrame = targetCF end
+	end)
+	local cfR = prop:FindFirstChild("SetCurrentCFrame", true)
+	if cfR then
+		task.spawn(function()
+			pcall(function()
+				if cfR:IsA("RemoteEvent") then cfR:FireServer(targetCF)
+				elseif cfR:IsA("RemoteFunction") then cfR:InvokeServer(targetCF) end
+			end)
+		end)
+	end
+end
+
+local function seatDeleteProp(prop)
+	if not prop then return end
+	pcall(function()
+		if not prop.Parent then return end
+		for _, n in ipairs({"DestroyProp","DeleteProp","RemoveProp","Delete","Tool_PropDelete"}) do
+			local r = prop:FindFirstChild(n, true)
+			if r then
+				if r:IsA("RemoteEvent") then r:FireServer()
+				elseif r:IsA("RemoteFunction") then r:InvokeServer() end
+			end
+		end
+		prop:Destroy()
+	end)
+end
+
+local function seatSetPropSeeThrough(prop, enabled)
+	if not prop or not prop.Parent then return end
+	local function apply(part)
+		if not part:IsA("BasePart") then return end
+		if enabled then
+			if not part:GetAttribute("AbyssOrigTrans") then part:SetAttribute("AbyssOrigTrans", part.Transparency) end
+			part.LocalTransparencyModifier = 0.8
+			part.Transparency = math.max(part.Transparency, 0.8)
+		else
+			local orig = part:GetAttribute("AbyssOrigTrans")
+			if typeof(orig) == "number" then part.Transparency = orig end
+			part.LocalTransparencyModifier = 0
+			part:SetAttribute("AbyssOrigTrans", nil)
+		end
+	end
+	if prop:IsA("BasePart") then apply(prop) end
+	for _, d in ipairs(prop:GetDescendants()) do apply(d) end
+end
+
+
+-- CFrame "tipo câmera" do alvo (eu = CurrentCamera; outro = Head/HRP olhar)
+local function getFollowCameraCF()
+	if not camFollowOther then
+		local cam = Workspace.CurrentCamera
+		return cam and cam.CFrame or nil
+	end
+	-- prioridade: primeiro da lista de selecionados
+	local target = nil
+	for plr in pairs(seatSelected) do
+		if plr and plr.Parent and plr ~= LP then
+			target = plr
+			break
+		end
+	end
+	if not target then
+		-- fallback: minha câmera
+		local cam = Workspace.CurrentCamera
+		return cam and cam.CFrame or nil
+	end
+	local char = target.Character
+	if not char then return nil end
+	local head = char:FindFirstChild("Head")
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if head and head:IsA("BasePart") then
+		-- um pouco atrás/acima dos olhos, olhando na direção da cabeça
+		return head.CFrame * CFrame.new(0, 0.2, 0)
+	end
+	if hrp then
+		return hrp.CFrame * CFrame.new(0, 1.5, 0)
+	end
+	return nil
+end
+
+local function seatApplyCamTransparency(enabled)
+	for _, prop in ipairs(camFollowProps) do
+		if prop and prop.Parent then seatSetPropSeeThrough(prop, enabled) end
+	end
+end
+
+local function seatScanNewProps(beforeSet)
+	local found = {}
+	local targetName = "Prop" .. OwnerName
+	local function check(v)
+		if beforeSet[v] then return end
+		if isCharacterOrPlayer(v) then return end
+		local n = tostring(v.Name or "")
+		if n == targetName or (n:sub(1,4) == "Prop" and n:find(OwnerName,1,true)) then table.insert(found, v) end
+	end
+	local wsCom = workspace:FindFirstChild("WorkspaceCom")
+	if wsCom then
+		for _, folder in ipairs(wsCom:GetChildren()) do
+			for _, v in ipairs(folder:GetChildren()) do check(v) end
+		end
+	end
+	for _, v in ipairs(workspace:GetChildren()) do check(v) end
+	return found
+end
+
+local function prunePropLists()
+	local function prune(list)
+		for i = #list, 1, -1 do
+			if not list[i] or not list[i].Parent then table.remove(list, i) end
+		end
+	end
+	prune(freeSpawnProps); prune(camFollowProps); prune(nanoTrailProps)
+end
+
+local function seatSpawnFreeProp()
+	if seatSpawning and (tick() - seatSpawnLockAt) > 5 then seatSpawning = false end
+	if seatSpawning then
+		if seatStatusLbl then seatStatusLbl.Text = "Aguarde o spawn..." end
+		return
+	end
+	local propData = SEAT_PROPS[seatPropIndex]
+	if not propData then return end
+	prunePropLists()
+	seatSpawning = true
+	seatSpawnLockAt = tick()
+	freeSpawnSeq = freeSpawnSeq + 1
+	local placeIndex = ((freeSpawnSeq - 1) % 16) + 1
+	if seatStatusLbl then seatStatusLbl.Text = ("Spawnando %s..."):format(propData.label) end
+	task.spawn(function()
+		local ok = pcall(function()
+			seatEquipPropMaker()
+			local beforeSet = {}
+			for _, p in ipairs(scanMapProps()) do beforeSet[p] = true end
+			if not seatPlaceOneProp(propData, placeIndex) then
+				if seatStatusLbl then seatStatusLbl.Text = "Falha: equipe PropMaker" end
+				return
+			end
+			task.wait(0.75)
+			local news = seatScanNewProps(beforeSet)
+			if #news == 0 then task.wait(0.6); news = seatScanNewProps(beforeSet) end
+			for _, p in ipairs(news) do
+				table.insert(freeSpawnProps, p)
+				table.insert(camFollowProps, p)
+				table.insert(nanoTrailProps, p)
+				if camFollowEnabled then seatSetPropSeeThrough(p, true) end
+			end
+			if seatStatusLbl then
+				seatStatusLbl.Text = ("✅ Spawn: +%d (%s) total:%d"):format(#news, propData.label, #nanoTrailProps)
+			end
+		end)
+		seatSpawning = false
+		if not ok and seatStatusLbl then seatStatusLbl.Text = "Erro no spawn (liberado)" end
+	end)
+end
+
+local function nanoColorForIndex(i, total)
+	local base = NANO_COLORS[nanoColorIndex].c
+	local t = 0
+	if total > 1 then t = (i - 1) / (total - 1) end
+	return Color3.new(base.R * (1 - t * 0.85), base.G * (1 - t * 0.85), base.B * (1 - t * 0.85))
+end
+
+local function nanoApplyColors()
+	local total = #nanoTrailProps
+	for i, prop in ipairs(nanoTrailProps) do
+		if prop and prop.Parent then
+			local col = nanoColorForIndex(i, total)
+			local function paint(part)
+				if part:IsA("BasePart") then
+					part.Color = col
+					part.Material = Enum.Material.Neon
+				end
+			end
+			if prop:IsA("BasePart") then paint(prop) end
+			for _, d in ipairs(prop:GetDescendants()) do paint(d) end
+			pcall(function()
+				local cr = prop:FindFirstChild("ChangePropColor", true)
+				if cr then
+					if cr:IsA("RemoteEvent") then cr:FireServer(col)
+					elseif cr:IsA("RemoteFunction") then cr:InvokeServer(col) end
+				end
+			end)
+		end
+	end
+end
+
+local function getTouchWorldPos(allowSky)
+	local cam = Workspace.CurrentCamera
+	if not cam then return nil end
+	local unitRay = cam:ScreenPointToRay(mouse.X, mouse.Y)
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { LP.Character }
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local hit = Workspace:Raycast(unitRay.Origin, unitRay.Direction * 500, params)
+	if hit then return hit.Position + Vector3.new(0, 1.2, 0) end
+	-- céu / sem hit: projeta mais longe (teia pode ir pro alto)
+	local dist = allowSky and 90 or 28
+	return unitRay.Origin + unitRay.Direction * dist
+end
+
+local function clampWebTip(pos)
+	if not pos then return pos end
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	local baseY = hrp and hrp.Position.Y or pos.Y
+	local minY = baseY - 8
+	local maxY = baseY + WEB_MAX_HEIGHT
+	return Vector3.new(pos.X, math.clamp(pos.Y, minY, maxY), pos.Z)
+end
+
+local function nanoPushPath(pos)
+	if not pos then return end
+	local now = tick()
+	local minDist = 0.2
+	if lastPathPos and lastPathTime > 0 then
+		local dtt = math.max(now - lastPathTime, 1/120)
+		lastDragSpeed = (pos - lastPathPos).Magnitude / dtt
+		minDist = math.clamp(0.15 + lastDragSpeed * 0.03, 0.15, 2.2)
+	end
+	if #nanoPath > 0 and (nanoPath[1] - pos).Magnitude < minDist then return end
+	table.insert(nanoPath, 1, pos)
+	lastPathPos = pos
+	lastPathTime = now
+	while #nanoPath > NANO_PATH_MAX do table.remove(nanoPath) end
+end
+
+local function nanoSmoothTo(i, target, dt)
+	local cur = nanoCurrentPos[i]
+	if not cur then nanoCurrentPos[i] = target; nanoVel[i] = Vector3.zero; return target end
+	local vel = nanoVel[i] or Vector3.zero
+	local delta = target - cur
+	vel = vel * 0.84 + delta * 10 * dt
+	if vel.Magnitude > 60 then vel = vel.Unit * 60 end
+	local newPos = cur + vel * dt
+	if delta.Magnitude > 45 then
+		newPos = cur:Lerp(target, math.clamp(dt * 2.2, 0, 0.12))
+		vel = (newPos - cur) / math.max(dt, 1/60)
+	end
+	nanoCurrentPos[i] = newPos; nanoVel[i] = vel
+	return newPos
+end
+
+local function nanoAuraTarget(i, total, hrp, tt)
+	local base = hrp.Position + Vector3.new(0, 2, 0)
+	local radius = orbitRadius + math.sin(tt * 1.3 + i * 0.4) * 0.45
+	local angle = tt * 1.2 + (i - 1) * (math.pi * 2 / math.max(total, 1))
+	local yWave = math.sin(tt * 2 + i * 0.7) * 0.7
+	local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+	return base + hrp.CFrame.RightVector * x + hrp.CFrame.LookVector * (z * 0.3) + Vector3.new(0, yWave, 0)
+end
+
+local function nanoWebTargets(total, hrp, tipPos, tt)
+	local hand = hrp.Position + Vector3.new(0, 1.6, 0) + hrp.CFrame.LookVector * 1.2
+	local tip = tipPos or (hand + hrp.CFrame.LookVector * (12 + orbitRadius))
+	tip = clampWebTip(tip)
+	local targets = {}
+	for i = 1, total do
+		local a = (i - 1) / math.max(total - 1, 1)
+		local mid = hand:Lerp(tip, a)
+		local side = hrp.CFrame.RightVector * (math.sin(a * math.pi) * 0.55 * math.sin(tt * 3 + i))
+		targets[i] = mid + side + Vector3.new(0, math.sin(a * math.pi) * 0.75, 0)
+	end
+	return targets, tip
+end
+
+local function getPropWorldPos(prop)
+	if not prop or not prop.Parent then return nil end
+	if prop:IsA("Model") then
+		local ok, cf = pcall(function() return prop:GetPivot() end)
+		if ok and cf then return cf.Position end
+		local p = prop.PrimaryPart or prop:FindFirstChildWhichIsA("BasePart")
+		return p and p.Position
+	elseif prop:IsA("BasePart") then return prop.Position end
+	return nil
+end
+
+local function tryTipFling(tipProp)
+	if not tipProp or not tipProp.Parent then return false end
+	local tipPos = getPropWorldPos(tipProp)
+	if not tipPos then return false end
+	local now = tick()
+	if tipFlingUntil > now and tipFlingVictim and tipFlingVictim.Parent then
+		local vhrp = tipFlingVictim.Character and tipFlingVictim.Character:FindFirstChild("HumanoidRootPart")
+		if vhrp then
+			seatMoveProp(tipProp, CFrame.new(vhrp.Position) * CFrame.Angles(now * 28, now * 35, now * 22))
+			return true
+		end
+		return true
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LP and plr.Character then
+			local vhrp = plr.Character:FindFirstChild("HumanoidRootPart")
+			if vhrp and (vhrp.Position - tipPos).Magnitude < 7 then
+				tipFlingUntil = now + 1.5
+				tipFlingVictim = plr
+				if seatStatusLbl then seatStatusLbl.Text = "💥 Ponta fling: " .. plr.Name end
+				return true
+			end
+		end
+	end
+	return false
+end
+
+createLabel("—— ASSENTO / PROPS / NANO ——", page, 14, 9)
+
+SeatPropLabel = createStyledBtn("PROP: " .. SEAT_PROPS[1].label .. "  [inventário]", page, BTN_H)
+
+-- Inventário mini-GUI (ScreenGui separado, fecha com X)
+local function openPropInventory()
+	local old = CoreGui:FindFirstChild("AbyssPropInventory")
+	if old then old:Destroy() return end
+
+	local invGui = Instance.new("ScreenGui")
+	invGui.Name = "AbyssPropInventory"
+	invGui.ResetOnSpawn = false
+	invGui.IgnoreGuiInset = true
+	invGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	invGui.Parent = CoreGui
+
+	local panel = Instance.new("Frame")
+	panel.Size = UDim2.new(0, 260, 0, 220)
+	panel.Position = UDim2.new(0.5, -130, 0.35, 0)
+	panel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+	panel.BorderSizePixel = 0
+	panel.Active = true
+	panel.Parent = invGui
+	applyStyle(panel, 8, true)
+
+	local title = Instance.new("TextLabel")
+	title.Text = "📦 PROPS"
+	title.Size = UDim2.new(1, -36, 0, 28)
+	title.Position = UDim2.new(0, 8, 0, 4)
+	title.BackgroundTransparency = 1
+	title.TextColor3 = STYLES.TextColor
+	title.Font = Enum.Font.SourceSansBold
+	title.TextSize = 14
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = panel
+
+	local closeX = Instance.new("TextButton")
+	closeX.Text = "X"
+	closeX.Size = UDim2.new(0, 28, 0, 28)
+	closeX.Position = UDim2.new(1, -32, 0, 4)
+	closeX.BackgroundColor3 = STYLES.RedColor
+	closeX.TextColor3 = STYLES.TextColor
+	closeX.Font = Enum.Font.SourceSansBold
+	closeX.TextSize = 14
+	closeX.Parent = panel
+	applyStyle(closeX, 6, true)
+	closeX.MouseButton1Click:Connect(function() invGui:Destroy() end)
+
+	local grid = Instance.new("ScrollingFrame")
+	grid.Size = UDim2.new(1, -16, 1, -40)
+	grid.Position = UDim2.new(0, 8, 0, 36)
+	grid.BackgroundTransparency = 1
+	grid.ScrollBarThickness = 4
+	grid.CanvasSize = UDim2.new(0, 0, 0, 0)
+	grid.Parent = panel
+
+	local gLayout = Instance.new("UIGridLayout")
+	gLayout.CellSize = UDim2.new(0, 72, 0, 52)
+	gLayout.CellPadding = UDim2.new(0, 6, 0, 6)
+	gLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gLayout.Parent = grid
+	gLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		grid.CanvasSize = UDim2.new(0, 0, 0, gLayout.AbsoluteContentSize.Y + 8)
+	end)
+
+	for i, pdata in ipairs(SEAT_PROPS) do
+		local cell = Instance.new("TextButton")
+		cell.Text = pdata.label
+		cell.BackgroundColor3 = (i == seatPropIndex) and STYLES.AccentColor or STYLES.CardColor
+		cell.TextColor3 = STYLES.TextColor
+		cell.Font = Enum.Font.SourceSansBold
+		cell.TextSize = 9
+		cell.TextWrapped = true
+		cell.Parent = grid
+		applyStyle(cell, 5, true)
+		local idx = i
+		cell.MouseButton1Click:Connect(function()
+			seatPropIndex = idx
+			SeatPropLabel.Text = "PROP: " .. SEAT_PROPS[seatPropIndex].label .. "  [inventário]"
+			invGui:Destroy()
+		end)
+	end
+end
+
+SeatPropLabel.MouseButton1Click:Connect(openPropInventory)
+
+local SeatModeBtn = createStyledBtn("MODO: 🧲 PUXAR", page, BTN_H, STYLES.GreenColor)
+SeatModeBtn.MouseButton1Click:Connect(function()
+	if seatMode == "puxar" then
+		seatMode = "matar"
+		SeatModeBtn.Text = "MODO: 💀 MATAR"
+		SeatModeBtn.BackgroundColor3 = STYLES.RedColor
+	else
+		seatMode = "puxar"
+		SeatModeBtn.Text = "MODO: 🧲 PUXAR"
+		SeatModeBtn.BackgroundColor3 = STYLES.GreenColor
+	end
+	for _, e in ipairs(seatTrapProps) do
+		if e then e.mode = seatMode end
+	end
+end)
+
+SeatDestBtn = createStyledBtn("DESTINO: 👤 PLAYER", page, BTN_H, STYLES.AccentColor)
+SeatDestBtn.MouseButton1Click:Connect(function()
+	if seatDest == "player" then
+		seatDest = "preso"
+		SeatDestBtn.Text = "DESTINO: 🔒 PRESO"
+		SeatDestBtn.BackgroundColor3 = STYLES.RedColor
+	else
+		seatDest = "player"
+		SeatDestBtn.Text = "DESTINO: 👤 PLAYER"
+		SeatDestBtn.BackgroundColor3 = STYLES.AccentColor
+	end
+end)
+
+createLabel("Pessoas (armadilha, até 15):", page, 12, 9)
+local seatPlayerScroll = Instance.new("ScrollingFrame")
+seatPlayerScroll.Size = UDim2.new(CONTENT_WIDTH, 0, 0, 64)
+seatPlayerScroll.BackgroundTransparency = 1
+seatPlayerScroll.ScrollBarThickness = 2
+seatPlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+seatPlayerScroll.Parent = page
+local seatPListLayout = Instance.new("UIListLayout")
+seatPListLayout.Padding = UDim.new(0, 2)
+seatPListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+seatPListLayout.Parent = seatPlayerScroll
+seatPListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	seatPlayerScroll.CanvasSize = UDim2.new(0, 0, 0, seatPListLayout.AbsoluteContentSize.Y + 4)
+end)
+local seatTargetInfoLbl = createLabel("Selecionados: 0/15", page, 12, 8)
+
+local function updateSeatPlayerList()
+	for _, c in ipairs(seatPlayerScroll:GetChildren()) do
+		if not c:IsA("UIListLayout") then c:Destroy() end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LP then
+			local isOn = seatSelected[plr] == true
+			local pBtn = Instance.new("TextButton")
+			pBtn.Text = (isOn and "☑ " or "☐ ") .. plr.DisplayName .. " (@" .. plr.Name .. ")"
+			pBtn.Size = UDim2.new(1, 0, 0, 16)
+			pBtn.BackgroundColor3 = isOn and STYLES.AccentColor or STYLES.CardColor
+			pBtn.TextColor3 = STYLES.TextColor
+			pBtn.Font = Enum.Font.SourceSansBold
+			pBtn.TextSize = 8
+			pBtn.TextXAlignment = Enum.TextXAlignment.Left
+			pBtn.Parent = seatPlayerScroll
+			applyStyle(pBtn, 3, true)
+			pBtn.MouseButton1Click:Connect(function()
+				if seatSelected[plr] then seatSelected[plr] = nil
+				else
+					if seatSelectedCount() >= 15 then return end
+					seatSelected[plr] = true
+				end
+				updateSeatPlayerList()
+			end)
+		end
+	end
+	if seatTargetInfoLbl then seatTargetInfoLbl.Text = ("Selecionados: %d/15"):format(seatSelectedCount()) end
+end
+updateSeatPlayerList()
+Players.PlayerAdded:Connect(updateSeatPlayerList)
+Players.PlayerRemoving:Connect(function(plr)
+	seatSelected[plr] = nil
+	task.wait(0.1)
+	updateSeatPlayerList()
+end)
+
+local SeatFreeSpawnBtn = createStyledBtn("▶ SPAWN PROP (sem alvo)", page, BTN_H, STYLES.AccentColor)
+SeatFreeSpawnBtn.MouseButton1Click:Connect(function() seatSpawnFreeProp() end)
+
+SeatCamBtn = createStyledBtn("📷 SEGUIR CÂMERA: OFF", page, BTN_H, STYLES.CardColor)
+SeatCamBtn.MouseButton1Click:Connect(function()
+	camFollowEnabled = not camFollowEnabled
+	if camFollowEnabled then
+		SeatCamBtn.Text = "📷 SEGUIR CÂMERA: ON"
+		SeatCamBtn.BackgroundColor3 = STYLES.GreenColor
+		seatApplyCamTransparency(true)
+		if seatStatusLbl then
+			if camFollowOther then
+				seatStatusLbl.Text = "Câmera ON — alvo da lista"
+			else
+				seatStatusLbl.Text = "Câmera ON — sua visão"
+			end
+		end
+	else
+		SeatCamBtn.Text = "📷 SEGUIR CÂMERA: OFF"
+		SeatCamBtn.BackgroundColor3 = STYLES.CardColor
+		seatApplyCamTransparency(false)
+	end
+end)
+
+CamTargetBtn = createStyledBtn("👁 ALVO CÂMERA: EU", page, BTN_H, STYLES.CardColor)
+CamTargetBtn.MouseButton1Click:Connect(function()
+	camFollowOther = not camFollowOther
+	if camFollowOther then
+		CamTargetBtn.Text = "👁 ALVO CÂMERA: LISTA"
+		CamTargetBtn.BackgroundColor3 = STYLES.AccentColor
+		local name = "ninguém"
+		for plr in pairs(seatSelected) do
+			if plr and plr.Parent and plr ~= LP then name = plr.DisplayName break end
+		end
+		if seatStatusLbl then
+			seatStatusLbl.Text = "Alvo câmera: " .. name .. " (marque na lista)"
+		end
+	else
+		CamTargetBtn.Text = "👁 ALVO CÂMERA: EU"
+		CamTargetBtn.BackgroundColor3 = STYLES.CardColor
+		if seatStatusLbl then seatStatusLbl.Text = "Alvo câmera: você" end
+	end
+end)
+
+CamRotBtn = createStyledBtn("🔄 ROTAÇÃO LATERAL: 0°", page, BTN_H, STYLES.CardColor)
+CamRotBtn.MouseButton1Click:Connect(function()
+	camRot90 = (camRot90 + 90) % 360
+	CamRotBtn.Text = ("🔄 ROTAÇÃO LATERAL: %d°"):format(camRot90)
+end)
+
+CamNoclipBtn = createStyledBtn("👻 NOCLIP CÂMERA: OFF", page, BTN_H, STYLES.CardColor)
+CamNoclipBtn.MouseButton1Click:Connect(function()
+	camNoclipEnabled = not camNoclipEnabled
+	pcall(function()
+		if camNoclipEnabled then
+			LP.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam
+			CamNoclipBtn.Text = "👻 NOCLIP CÂMERA: ON"
+			CamNoclipBtn.BackgroundColor3 = STYLES.GreenColor
+		else
+			LP.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Zoom
+			CamNoclipBtn.Text = "👻 NOCLIP CÂMERA: OFF"
+			CamNoclipBtn.BackgroundColor3 = STYLES.CardColor
+		end
+	end)
+end)
+
+createLabel("—— EFEITO NANOTECH ——", page, 12, 9)
+local NanoToggleBtn = createStyledBtn("🧬 NANOTECH: OFF", page, BTN_H, STYLES.CardColor)
+local NanoColorBtn = createStyledBtn("🎨 COR: " .. NANO_COLORS[1].name, page, BTN_H)
+OrbitDistBtn = createStyledBtn(("📏 DIST. ÓRBITA: %.1f"):format(orbitRadius), page, BTN_H)
+local NanoHudBtn = createStyledBtn("📱 BOTÃO FLUTUANTE: escondido", page, BTN_H, STYLES.CardColor)
+
+NanoColorBtn.MouseButton1Click:Connect(function()
+	nanoColorIndex = (nanoColorIndex % #NANO_COLORS) + 1
+	NanoColorBtn.Text = "🎨 COR: " .. NANO_COLORS[nanoColorIndex].name
+	nanoApplyColors()
+end)
+OrbitDistBtn.MouseButton1Click:Connect(function()
+	orbitPresetIdx = (orbitPresetIdx % #ORBIT_PRESETS) + 1
+	orbitRadius = ORBIT_PRESETS[orbitPresetIdx]
+	OrbitDistBtn.Text = ("📏 DIST. ÓRBITA: %.1f"):format(orbitRadius)
+end)
+
+ExplodeBtn = createStyledBtn("💥 MODO EXPLOSÃO: OFF", page, BTN_H, STYLES.CardColor)
+ExplodeBtn.MouseButton1Click:Connect(function()
+	local nextOn = not explodeMode
+	if _G.AbyssSetExplodeMode then
+		_G.AbyssSetExplodeMode(nextOn)
+	else
+		explodeMode = nextOn
+	end
+	-- força HUD
+	_G.AbyssEnsureAimHud()
+	if explodeAimGui then explodeAimGui.Enabled = explodeMode end
+	if explodeMode then
+		ExplodeBtn.Text = "💥 MODO EXPLOSÃO: ON"
+		ExplodeBtn.BackgroundColor3 = STYLES.RedColor
+		if seatStatusLbl then seatStatusLbl.Text = "Explosão ON — mira + botão redondo" end
+	else
+		ExplodeBtn.Text = "💥 MODO EXPLOSÃO: OFF"
+		ExplodeBtn.BackgroundColor3 = STYLES.CardColor
+		if seatStatusLbl then seatStatusLbl.Text = "Explosão OFF" end
+	end
+end)
+
+-- HUD flutuante: começa INVISÍVEL, só aparece ao ativar nanotech no DIE
+local nanoHudGui = Instance.new("ScreenGui")
+nanoHudGui.Name = "AbyssNanoHUD"
+nanoHudGui.ResetOnSpawn = false
+nanoHudGui.IgnoreGuiInset = true
+nanoHudGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+nanoHudGui.Parent = CoreGui
+
+local nanoFloat = Instance.new("TextButton")
+nanoFloat.Name = "NanoFloat"
+nanoFloat.Size = UDim2.new(0, 56, 0, 56)
+nanoFloat.Position = UDim2.new(1, -70, 0.55, 0)
+nanoFloat.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+nanoFloat.Text = "🧬\nON"
+nanoFloat.TextColor3 = STYLES.TextColor
+nanoFloat.Font = Enum.Font.SourceSansBold
+nanoFloat.TextSize = 11
+nanoFloat.TextWrapped = true
+nanoFloat.AutoButtonColor = true
+nanoFloat.Visible = false -- só quando ativa no DIE
+nanoFloat.Parent = nanoHudGui
+applyStyle(nanoFloat, 28, true, STYLES.StrokeColor)
+
+local function setNanoEnabled(on)
+	nanoEnabled = on
+	if nanoEnabled then
+		NanoToggleBtn.Text = "🧬 NANOTECH: ON"
+		NanoToggleBtn.BackgroundColor3 = STYLES.GreenColor
+		nanoFloat.Visible = true
+		nanoFloat.Text = "🧬\nON"
+		nanoFloat.BackgroundColor3 = STYLES.GreenColor
+		NanoHudBtn.Text = "📱 BOTÃO FLUTUANTE: visível"
+		NanoHudBtn.BackgroundColor3 = STYLES.GreenColor
+		camFollowEnabled = false
+		SeatCamBtn.Text = "📷 SEGUIR CÂMERA: OFF"
+		SeatCamBtn.BackgroundColor3 = STYLES.CardColor
+		seatApplyCamTransparency(false)
+		nanoPath = {}
+		nanoCurrentPos = {}
+		nanoVel = {}
+		nanoWebMode = false
+		nanoWebHolding = false
+		nanoWebTip = nil
+		tipFlingUntil = 0
+		tipFlingVictim = nil
+		nanoApplyColors()
+		if seatStatusLbl then seatStatusLbl.Text = "Nanotech ON — aura; toque duplo = teia" end
+	else
+		NanoToggleBtn.Text = "🧬 NANOTECH: OFF"
+		NanoToggleBtn.BackgroundColor3 = STYLES.CardColor
+		nanoFloat.Visible = false
+		NanoHudBtn.Text = "📱 BOTÃO FLUTUANTE: escondido"
+		NanoHudBtn.BackgroundColor3 = STYLES.CardColor
+		nanoDragging = false
+		nanoWebMode = false
+		nanoWebHolding = false
+		nanoWebTip = nil
+		if seatStatusLbl then seatStatusLbl.Text = "Nanotech OFF" end
+	end
+end
+
+NanoToggleBtn.MouseButton1Click:Connect(function() setNanoEnabled(not nanoEnabled) end)
+nanoFloat.MouseButton1Click:Connect(function()
+	-- pelo flutuante só desliga (liga só pelo DIE)
+	setNanoEnabled(false)
+end)
+
+NanoHudBtn.MouseButton1Click:Connect(function()
+	if not nanoEnabled then
+		if seatStatusLbl then seatStatusLbl.Text = "Ative o Nanotech primeiro" end
+		return
+	end
+	nanoFloat.Visible = not nanoFloat.Visible
+	NanoHudBtn.Text = nanoFloat.Visible and "📱 BOTÃO FLUTUANTE: visível" or "📱 BOTÃO FLUTUANTE: escondido"
+	NanoHudBtn.BackgroundColor3 = nanoFloat.Visible and STYLES.GreenColor or STYLES.CardColor
+end)
+
+do
+	local dragging, dStart, pStart
+	nanoFloat.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dStart = input.Position
+			pStart = nanoFloat.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(input)
+		if not dragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local d = input.Position - dStart
+			nanoFloat.Position = UDim2.new(pStart.X.Scale, pStart.X.Offset + d.X, pStart.Y.Scale, pStart.Y.Offset + d.Y)
+		end
+	end)
+	UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+
+
+-- ===== EXPLOSÃO / MIRA (usa _G pra não quebrar ordem) =====
+local function getAimDirection()
+	local cam = Workspace.CurrentCamera
+	if cam then return cam.CFrame.LookVector.Unit end
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if hrp then return hrp.CFrame.LookVector.Unit end
+	return Vector3.new(0, 0, -1)
+end
+
+local function getPropPos(prop)
+	if not prop or not prop.Parent then return nil end
+	if prop:IsA("Model") then
+		local ok, cf = pcall(function() return prop:GetPivot() end)
+		if ok and cf then return cf.Position end
+		local p = prop.PrimaryPart or prop:FindFirstChildWhichIsA("BasePart")
+		return p and p.Position
+	elseif prop:IsA("BasePart") then
+		return prop.Position
+	end
+	return nil
+end
+
+local function getPropSquareHalf(prop)
+	if not prop or not prop.Parent then return 1.5 end
+	local size
+	if prop:IsA("Model") then
+		local ok, bb = pcall(function() local _, s = prop:GetBoundingBox() return s end)
+		if ok and bb then size = bb end
+	elseif prop:IsA("BasePart") then
+		size = prop.Size
+	end
+	if not size then
+		local p = prop:FindFirstChildWhichIsA("BasePart", true)
+		if p then size = p.Size end
+	end
+	if not size then return 1.5 end
+	return math.max(size.X, size.Y, size.Z, 1) * 0.5
+end
+
+local function collectExplodeProps()
+	local list, seen = {}, {}
+	local function add(p)
+		if p and p.Parent and not seen[p] and not isCharacterOrPlayer(p) then
+			seen[p] = true
+			table.insert(list, p)
+		end
+	end
+	for _, p in ipairs(nanoTrailProps) do add(p) end
+	for _, p in ipairs(freeSpawnProps) do add(p) end
+	for _, p in ipairs(camFollowProps) do add(p) end
+	return list
+end
+
+local function setExplodeBar(visible, pct)
+	if not (explodeBarGui and explodeBarGui.Parent) then
+		local g = Instance.new("ScreenGui")
+		g.Name = "AbyssExplodeBar"
+		g.ResetOnSpawn = false
+		g.IgnoreGuiInset = true
+		g.DisplayOrder = 50
+		g.Parent = CoreGui
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.new(0, 200, 0, 18)
+		bg.Position = UDim2.new(0.5, -100, 0.62, 0)
+		bg.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+		bg.BorderSizePixel = 0
+		bg.Visible = false
+		bg.Parent = g
+		local c1 = Instance.new("UICorner"); c1.CornerRadius = UDim.new(0, 8); c1.Parent = bg
+		local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(255, 140, 40); st.Thickness = 1.5; st.Parent = bg
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.new(0, 0, 1, 0)
+		fill.BackgroundColor3 = Color3.fromRGB(255, 140, 40)
+		fill.BorderSizePixel = 0
+		fill.Parent = bg
+		local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(0, 8); c2.Parent = fill
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, 0, 1, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = "FORÇA 0%"
+		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		lbl.Font = Enum.Font.SourceSansBold
+		lbl.TextSize = 11
+		lbl.ZIndex = 3
+		lbl.Parent = bg
+		explodeBarGui, explodeBarBG, explodeBarFill, explodeBarLabel = g, bg, fill, lbl
+	end
+	pct = math.clamp(pct or 0, 0, 1)
+	if explodeBarBG then explodeBarBG.Visible = visible and true or false end
+	if explodeBarFill then explodeBarFill.Size = UDim2.new(pct, 0, 1, 0) end
+	if explodeBarLabel then explodeBarLabel.Text = ("FORÇA %d%%"):format(math.floor(pct * 100 + 0.5)) end
+end
+
+local function setAimHud(visible)
+	_G.AbyssEnsureAimHud()
+	if explodeAimGui then explodeAimGui.Enabled = visible and true or false end
+	if explodeAimBtn then
+		if explodeActive then
+			explodeAimBtn.Text = "↩"
+			explodeAimBtn.BackgroundColor3 = Color3.fromRGB(40, 180, 80)
+		else
+			explodeAimBtn.Text = "💥"
+			explodeAimBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+		end
+	end
+end
+
+local function startExplodeCharge()
+	if #collectExplodeProps() == 0 then
+		if seatStatusLbl then seatStatusLbl.Text = "Sem props pra explodir" end
+		return
+	end
+	explodeCharging = true
+	explodeChargeStart = tick()
+	setExplodeBar(true, 0)
+	if seatStatusLbl then seatStatusLbl.Text = "💥 Carregando força..." end
+end
+
+local function releaseExplodeCharge()
+	if not explodeCharging then return end
+	explodeCharging = false
+	local power = math.clamp((tick() - explodeChargeStart) / EXPLODE_CHARGE_TIME, 0.1, 1)
+	setExplodeBar(false, 0)
+	local dir = (getAimDirection() + Vector3.new(0, 0.25, 0)).Unit
+	local speed = 42 + power * 115
+	local up = 14 + power * 30
+	explodeBodies = {}
+	for _, prop in ipairs(collectExplodeProps()) do
+		local pos = getPropPos(prop)
+		if pos then
+			local half = getPropSquareHalf(prop)
+			local jitter = Vector3.new((math.random()-0.5)*8, (math.random()-0.5)*4, (math.random()-0.5)*8)
+			table.insert(explodeBodies, {
+				prop = prop, pos = pos,
+				vel = dir * speed + Vector3.new(0, up, 0) + jitter,
+				spin = Vector3.new(math.random()*10, math.random()*10, math.random()*10),
+				ang = 0, half = half, alive = true,
+			})
+		end
+	end
+	explodeActive = #explodeBodies > 0
+	setAimHud(true)
+	if seatStatusLbl then seatStatusLbl.Text = ("💥 Explosão %d%% — toque ↩"):format(math.floor(power*100)) end
+end
+
+local function updateExplodePhysics(dt)
+	if #explodeBodies == 0 then return end
+	dt = math.clamp(dt or 0.016, 0.008, 0.05)
+	local gravity = Vector3.new(0, -95, 0)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local filter = { LP.Character }
+	for _, b in ipairs(explodeBodies) do if b.prop then table.insert(filter, b.prop) end end
+	params.FilterDescendantsInstances = filter
+	local any = false
+	for _, b in ipairs(explodeBodies) do
+		if b.alive and b.prop and b.prop.Parent then
+			any = true
+			local half = getPropSquareHalf(b.prop)
+			b.vel = b.vel + gravity * dt
+			b.vel = b.vel * (1 - math.clamp(0.32 * dt, 0, 0.16))
+			local step = b.vel * dt
+			local nextPos = b.pos + step
+			local s = half * 0.9
+			local bestHit, bestD = nil, math.huge
+			for _, off in ipairs({
+				Vector3.new(0, -half, 0),
+				Vector3.new(s, -half, s), Vector3.new(-s, -half, s),
+				Vector3.new(s, -half, -s), Vector3.new(-s, -half, -s),
+			}) do
+				local origin = b.pos + off + Vector3.new(0, 0.15, 0)
+				local hit = Workspace:Raycast(origin, step + Vector3.new(0, -3, 0), params)
+				if hit then
+					local d = (hit.Position - origin).Magnitude
+					if d < bestD then bestD = d; bestHit = hit end
+				end
+			end
+			local hitDown = Workspace:Raycast(b.pos + Vector3.new(0, half, 0), Vector3.new(0, -(half*2+8), 0), params)
+			local onGround = false
+			local groundN = Vector3.new(0, 1, 0)
+			if bestHit then
+				local n = bestHit.Normal
+				groundN = n
+				nextPos = bestHit.Position + n * (half + 0.04)
+				local vn = b.vel:Dot(n)
+				if vn < 0 then
+					-- impacto: rebate só o normal, mantém deslize
+					b.vel = b.vel - n * vn * 1.35
+					if n.Y > 0.55 then
+						-- no chão: converte impacto em rolamento horizontal
+						local impact = math.abs(vn)
+						local slide = b.vel - n * b.vel:Dot(n)
+						if slide.Magnitude < 1 and impact > 3 then
+							-- empurra na direção que vinha
+							local horiz = Vector3.new(b.vel.X, 0, b.vel.Z)
+							if horiz.Magnitude < 0.1 then horiz = Vector3.new(1, 0, 0) end
+							slide = horiz.Unit * (impact * 0.55)
+						end
+						b.vel = slide * 0.92 + n * math.min(impact * 0.15, 6)
+						onGround = true
+					else
+						b.vel = b.vel * 0.7
+					end
+				elseif n.Y > 0.55 then
+					onGround = true
+				end
+			elseif hitDown then
+				local groundY = hitDown.Position.Y + half + 0.04
+				if nextPos.Y < groundY and b.vel.Y <= 2 then
+					nextPos = Vector3.new(nextPos.X, groundY, nextPos.Z)
+					b.vel = Vector3.new(b.vel.X * 0.96, 0, b.vel.Z * 0.96)
+					onGround = true
+					groundN = hitDown.Normal
+				end
+			end
+			if hitDown and nextPos.Y < hitDown.Position.Y + 0.35 then
+				nextPos = Vector3.new(nextPos.X, hitDown.Position.Y + half + 0.04, nextPos.Z)
+				onGround = true
+			end
+			-- atrito no chão (desliza e para devagar, sem girar louco)
+			if onGround then
+				local horiz = Vector3.new(b.vel.X, 0, b.vel.Z)
+				b.vel = Vector3.new(horiz.X * (1 - 1.8 * dt), math.max(b.vel.Y, 0) * 0.2, horiz.Z * (1 - 1.8 * dt))
+				if horiz.Magnitude < 1.2 then
+					b.vel = Vector3.new(b.vel.X * 0.5, 0, b.vel.Z * 0.5)
+				end
+			end
+			b.pos = nextPos
+			-- rotação = rolamento real (eixo perpendicular à velocidade horizontal)
+			local horizV = Vector3.new(b.vel.X, 0, b.vel.Z)
+			if not b.rollCF then b.rollCF = CFrame.new() end
+			if onGround and horizV.Magnitude > 0.4 then
+				local axis = Vector3.new(-horizV.Z, 0, horizV.X) -- perpendicular
+				if axis.Magnitude > 0.01 then
+					local ang = (horizV.Magnitude / math.max(half, 0.5)) * dt
+					b.rollCF = CFrame.fromAxisAngle(axis.Unit, ang) * b.rollCF
+				end
+			elseif not onGround and horizV.Magnitude > 1 then
+				local axis = Vector3.new(-horizV.Z, 0, horizV.X)
+				if axis.Magnitude > 0.01 then
+					local ang = (horizV.Magnitude / math.max(half, 0.5)) * dt * 0.6
+					b.rollCF = CFrame.fromAxisAngle(axis.Unit, ang) * b.rollCF
+				end
+			end
+			seatMoveProp(b.prop, CFrame.new(b.pos) * b.rollCF)
+		else
+			b.alive = false
+		end
+	end
+	if not any then explodeBodies = {} end
+end
+
+local function returnPropsToMe()
+	for _, b in ipairs(explodeBodies) do
+		if b.prop and b.prop.Parent and b.pos then
+			seatMoveProp(b.prop, CFrame.new(b.pos))
+		end
+	end
+	local list = collectExplodeProps()
+	for _, b in ipairs(explodeBodies) do
+		if b.prop and b.prop.Parent then
+			local ok = false
+			for _, p in ipairs(list) do if p == b.prop then ok = true break end end
+			if not ok then table.insert(list, b.prop) end
+		end
+	end
+	for _, p in ipairs(scanMapProps()) do
+		local ok = false
+		for _, q in ipairs(list) do if q == p then ok = true break end end
+		if not ok and p and p.Parent and not isCharacterOrPlayer(p) then table.insert(list, p) end
+	end
+	explodeBodies = {}
+	explodeActive = false
+	explodeCharging = false
+	setExplodeBar(false, 0)
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not hrp or #list == 0 then
+		if seatStatusLbl then seatStatusLbl.Text = #list == 0 and "Nenhum prop" or "Sem personagem" end
+		setAimHud(true)
+		return
+	end
+	nanoTrailProps = {}
+	freeSpawnProps = {}
+	camFollowProps = {}
+	for i, prop in ipairs(list) do
+		local a = (i - 1) / #list * math.pi * 2
+		seatMoveProp(prop, hrp.CFrame * CFrame.new(math.cos(a)*5, 2.5, math.sin(a)*5))
+		table.insert(nanoTrailProps, prop)
+		table.insert(freeSpawnProps, prop)
+		table.insert(camFollowProps, prop)
+	end
+	nanoPath = {}; nanoCurrentPos = {}; nanoVel = {}
+	nanoWebMode = false; nanoWebHolding = false; nanoDragging = false
+	pcall(function() if not nanoEnabled and setNanoEnabled then setNanoEnabled(true) end end)
+	setAimHud(true)
+	if explodeAimBtn then
+		explodeAimBtn.Text = "💥"
+		explodeAimBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+	end
+	if seatStatusLbl then seatStatusLbl.Text = ("↩ %d props restaurados"):format(#list) end
+end
+
+_G.AbyssEnsureAimHud = function()
+	if explodeAimGui and explodeAimGui.Parent then return end
+	if explodeAimGui then pcall(function() explodeAimGui:Destroy() end) end
+	local g = Instance.new("ScreenGui")
+	g.Name = "AbyssExplodeAim"
+	g.ResetOnSpawn = false
+	g.IgnoreGuiInset = true
+	g.DisplayOrder = 100
+	g.Enabled = false
+	g.Parent = CoreGui
+
+	local cross = Instance.new("Frame")
+	cross.Size = UDim2.new(0, 28, 0, 28)
+	cross.Position = UDim2.new(0.5, -14, 0.5, -14)
+	cross.BackgroundTransparency = 1
+	cross.Parent = g
+	local h = Instance.new("Frame")
+	h.Size = UDim2.new(1, 0, 0, 2)
+	h.Position = UDim2.new(0, 0, 0.5, -1)
+	h.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	h.BorderSizePixel = 0
+	h.Parent = cross
+	local vv = Instance.new("Frame")
+	vv.Size = UDim2.new(0, 2, 1, 0)
+	vv.Position = UDim2.new(0.5, -1, 0, 0)
+	vv.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	vv.BorderSizePixel = 0
+	vv.Parent = cross
+	local ring = Instance.new("Frame")
+	ring.Size = UDim2.new(1, 0, 1, 0)
+	ring.BackgroundTransparency = 1
+	ring.Parent = cross
+	local rs = Instance.new("UIStroke"); rs.Color = Color3.fromRGB(255,255,255); rs.Thickness = 1.5; rs.Parent = ring
+	local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(1, 0); rc.Parent = ring
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 76, 0, 76)
+	btn.Position = UDim2.new(0.5, -38, 0.80, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+	btn.Text = "💥"
+	btn.TextSize = 36
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.AutoButtonColor = true
+	btn.Parent = g
+	local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(1, 0); bc.Parent = btn
+	local bs = Instance.new("UIStroke"); bs.Color = Color3.fromRGB(255, 220, 80); bs.Thickness = 3; bs.Parent = btn
+
+	explodeAimGui = g
+	explodeAimBtn = btn
+
+	-- arrastar botão (segura e move; se quase não moveu = clique/segure explosão)
+	local holding = false
+	local dragging = false
+	local dStart, pStart
+	local moved = 0
+	btn.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		if explodeActive then
+			returnPropsToMe()
+			return
+		end
+		if not explodeMode then return end
+		holding = true
+		dragging = false
+		moved = 0
+		dStart = input.Position
+		pStart = btn.Position
+		startExplodeCharge()
+	end)
+	UIS.InputChanged:Connect(function(input)
+		if not holding or not dStart then return end
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		local d = input.Position - dStart
+		moved = d.Magnitude
+		if moved > 12 then
+			dragging = true
+			-- cancela carga se estiver arrastando
+			if explodeCharging then
+				explodeCharging = false
+				setExplodeBar(false, 0)
+			end
+			btn.Position = UDim2.new(pStart.X.Scale, pStart.X.Offset + d.X, pStart.Y.Scale, pStart.Y.Offset + d.Y)
+		end
+	end)
+	UIS.InputEnded:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		if holding and explodeCharging and not dragging then
+			releaseExplodeCharge()
+		end
+		holding = false
+		dragging = false
+		dStart = nil
+	end)
+end
+
+_G.AbyssSetExplodeMode = function(on)
+	explodeMode = on and true or false
+	_G.AbyssEnsureAimHud()
+	if explodeAimGui then explodeAimGui.Enabled = explodeMode end
+	if explodeAimBtn then
+		if explodeActive then
+			explodeAimBtn.Text = "↩"
+			explodeAimBtn.BackgroundColor3 = Color3.fromRGB(40, 180, 80)
+		else
+			explodeAimBtn.Text = "💥"
+			explodeAimBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+		end
+	end
+	if explodeMode then
+		if ExplodeBtn then
+			ExplodeBtn.Text = "💥 MODO EXPLOSÃO: ON"
+			ExplodeBtn.BackgroundColor3 = STYLES.RedColor
+		end
+		if seatStatusLbl then seatStatusLbl.Text = "Explosão ON — mira + botão redondo" end
+	else
+		explodeCharging = false
+		setExplodeBar(false, 0)
+		if ExplodeBtn then
+			ExplodeBtn.Text = "💥 MODO EXPLOSÃO: OFF"
+			ExplodeBtn.BackgroundColor3 = STYLES.CardColor
+		end
+		if seatStatusLbl then seatStatusLbl.Text = "Explosão OFF" end
+	end
+end
+
+
+local function tryWebSeatPull()
+	if not nanoWebMode and not nanoEnabled then return end
+	local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not myHRP then return end
+	local dest = myHRP.CFrame * CFrame.new(0, 0, -4)
+	for _, prop in ipairs(nanoTrailProps) do
+		if prop and prop.Parent then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= LP then
+					local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+					if hum and hum.Sit and hum.SeatPart and (hum.SeatPart == prop or hum.SeatPart:IsDescendantOf(prop)) then
+						-- traz o prop (pessoa vem no assento)
+						seatMoveProp(prop, dest)
+						if seatStatusLbl then seatStatusLbl.Text = "🕸 Teia puxou: " .. plr.Name end
+						return
+					end
+				end
+			end
+		end
+	end
+end
+
+local function enterNanoWeb(hold)
+	if #nanoTrailProps == 0 then return end
+	nanoWebMode = true
+	nanoWebHolding = hold and true or false
+	nanoPath = {}
+	lastPathPos = nil
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	local aim = getTouchWorldPos(true)
+	if aim then nanoWebTip = clampWebTip(aim)
+	elseif hrp then nanoWebTip = clampWebTip(hrp.Position + hrp.CFrame.LookVector * (14 + orbitRadius) + Vector3.new(0, 8, 0))
+	else nanoWebTip = Vector3.zero end
+	if seatStatusLbl then seatStatusLbl.Text = "🕸 Teia — segure; pode subir até o limite do céu" end
+end
+
+local function exitNanoWeb()
+	nanoWebMode = false
+	nanoWebHolding = false
+	nanoWebTip = nil
+	nanoPath = {}
+	lastPathPos = nil
+	if seatStatusLbl then seatStatusLbl.Text = "Aura trenzinho" end
+end
+
+_G.AbyssNanoInput = UIS.InputBegan:Connect(function(input, gp)
+	if gp or not nanoEnabled then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		local now = tick()
+		if now - lastTapTime <= DOUBLE_TAP_MS then
+			enterNanoWeb(true)
+			lastTapTime = 0
+		else
+			lastTapTime = now
+			if not nanoWebMode then
+				nanoDragging = true
+				local pos = getTouchWorldPos(false)
+				if pos then nanoPushPath(pos) end
+			end
+		end
+		if nanoWebMode then
+			nanoWebHolding = true
+			local pos = getTouchWorldPos(true)
+			if pos then nanoWebTip = clampWebTip(pos) end
+		end
+	end
+end)
+
+_G.AbyssNanoInputChanged = UIS.InputChanged:Connect(function(input, gp)
+	if not nanoEnabled then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if nanoWebMode and nanoWebHolding then
+			local pos = getTouchWorldPos(true)
+			if pos then nanoWebTip = clampWebTip(pos) end
+		elseif nanoDragging and not nanoWebMode then
+			local pos = getTouchWorldPos(false)
+			if pos then nanoPushPath(pos) end
+		end
+	end
+end)
+
+_G.AbyssNanoInputEnd = UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		nanoDragging = false
+		if explodeCharging then
+			releaseExplodeCharge()
+		elseif nanoWebMode and nanoWebHolding then
+			exitNanoWeb()
+		end
+		nanoWebHolding = false
+	end
+end)
+
+_G.AbyssNanoConn = RS.Heartbeat:Connect(function(dt)
+	dt = math.clamp(dt or 0.016, 0.008, 0.05)
+	if explodeCharging then
+		local p = math.clamp((tick() - explodeChargeStart) / EXPLODE_CHARGE_TIME, 0, 1)
+		setExplodeBar(true, p)
+	end
+	if explodeActive or #explodeBodies > 0 then
+		updateExplodePhysics(dt)
+		return
+	end
+	if not nanoEnabled or #nanoTrailProps == 0 then return end
+	tryWebSeatPull()
+	auraPhase = auraPhase + dt
+	local tt, total = auraPhase, #nanoTrailProps
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	local tipProp = nanoTrailProps[total]
+	local flinging = tryTipFling(tipProp)
+	local webTargets
+	if nanoWebMode and hrp then
+		webTargets = select(1, nanoWebTargets(total, hrp, nanoWebTip, tt))
+	end
+	for i, prop in ipairs(nanoTrailProps) do
+		if prop and prop.Parent then
+			if not (flinging and i == total) then
+				local target
+				if nanoWebMode and webTargets then target = webTargets[i]
+				elseif nanoDragging and #nanoPath > 0 then
+					local spacing = math.clamp(math.floor(2 + lastDragSpeed * 0.05), 2, 9)
+					local pathIdx = 1 + (i - 1) * spacing
+					if pathIdx > #nanoPath then pathIdx = #nanoPath end
+					target = nanoPath[pathIdx]
+				elseif hrp then target = nanoAuraTarget(i, total, hrp, tt)
+				end
+				if target then
+					local pos = nanoSmoothTo(i, target, dt)
+					local ahead = hrp and (hrp.Position + Vector3.new(0, 2, 0)) or (pos + Vector3.new(0, 0, -1))
+					if nanoWebMode and webTargets then ahead = webTargets[math.min(i + 1, total)] or nanoWebTip or ahead end
+					local look = ahead - pos
+					if look.Magnitude < 0.05 then look = Vector3.new(0, 0, -1) end
+					seatMoveProp(prop, CFrame.new(pos, pos + look.Unit) * CFrame.Angles(0, tt * 0.5 + i * 0.1, 0))
+				end
+			end
+		else
+			nanoCurrentPos[i] = nil; nanoVel[i] = nil
+		end
+	end
+	if math.floor(tt * 2) % 2 == 0 then nanoApplyColors() end
+end)
+
+-- Armadilhas
+local function seatIsOurTrap(seatPart)
+	if not seatPart then return nil end
+	for _, entry in ipairs(seatTrapProps) do
+		if entry.prop and entry.prop.Parent then
+			if seatPart == entry.prop or seatPart:IsDescendantOf(entry.prop) then return entry end
+		end
+	end
+	return nil
+end
+
+-- NÃO desiste enquanto armadilha ativa
+local function seatTrigger(entry, victimPlr)
+	if not entry or not seatArmed then return end
+	if entry.targetPlr and victimPlr and entry.targetPlr ~= victimPlr then return end
+	local prop = entry.prop
+	if not prop or not prop.Parent then return end
+	local mode = entry.mode or seatMode
+	if mode == "matar" then
+		seatMoveProp(prop, CFrame.new(0, -800, 0))
+		local hum = victimPlr and victimPlr.Character and victimPlr.Character:FindFirstChildOfClass("Humanoid")
+		if hum and hum.SeatPart and hum.SeatPart:IsA("BasePart") then
+			pcall(function() hum.SeatPart.CFrame = CFrame.new(0, -800, 0) end)
+		end
+		if seatStatusLbl then seatStatusLbl.Text = "💀 Matando: " .. (victimPlr and victimPlr.Name or "?") end
+	else
+		local destCF
+		if seatDest == "preso" then destCF = SEAT_PRESO_CF
+		else
+			local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+			if myHRP then destCF = myHRP.CFrame * CFrame.new(0, 0, -4) end
+		end
+		if destCF then
+			seatMoveProp(prop, destCF)
+			local vhrp = victimPlr and victimPlr.Character and victimPlr.Character:FindFirstChild("HumanoidRootPart")
+			if vhrp then pcall(function() vhrp.CFrame = destCF end) end
+		end
+		if seatStatusLbl then
+			seatStatusLbl.Text = ("🧲 Puxando (%s): %s"):format(seatDest == "preso" and "Preso" or "Player", victimPlr and victimPlr.Name or "?")
+		end
+	end
+end
+
+_G.AbyssSeatTrapConn = RS.Heartbeat:Connect(function()
+	if not seatArmed or #seatTrapProps == 0 then return end
+	-- 1) se alguém sentou, no mesmo frame leva pro destino e PARA de perseguir
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LP then
+			local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Sit and hum.SeatPart then
+				local entry = seatIsOurTrap(hum.SeatPart)
+				if entry and not entry.done then
+					entry.done = true
+					seatTrigger(entry, plr)
+				end
+			end
+		end
+	end
+	-- 2) só persegue quem ainda NÃO sentou
+	for _, entry in ipairs(seatTrapProps) do
+		if entry and entry.prop and entry.prop.Parent and not entry.done and entry.targetPlr and entry.targetPlr.Parent then
+			local hum = entry.targetPlr.Character and entry.targetPlr.Character:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Sit and hum.SeatPart and (hum.SeatPart == entry.prop or hum.SeatPart:IsDescendantOf(entry.prop)) then
+				entry.done = true
+				seatTrigger(entry, entry.targetPlr)
+			else
+				local tHRP = entry.targetPlr.Character and entry.targetPlr.Character:FindFirstChild("HumanoidRootPart")
+				if tHRP then
+					seatMoveProp(entry.prop, CFrame.new(tHRP.Position) * CFrame.Angles(tick() * 18, tick() * 22, tick() * 14))
+				end
+			end
+		end
+	end
+end)
+
+local function seatSpawnTraps()
+	if seatSpawning then return end
+	local targets = seatGetSelectedList()
+	if #targets == 0 then
+		if seatStatusLbl then seatStatusLbl.Text = "Selecione pelo menos 1 pessoa" end
+		return
+	end
+	local propData = SEAT_PROPS[seatPropIndex]
+	if not propData then return end
+	seatSpawning = true
+	task.spawn(function()
+		for i, targetPlr in ipairs(targets) do
+			local beforeSet = {}
+			for _, p in ipairs(scanMapProps()) do beforeSet[p] = true end
+			seatPlaceOneProp(propData, i)
+			task.wait(0.85)
+			local news = seatScanNewProps(beforeSet)
+			for _, p in ipairs(news) do
+				table.insert(seatTrapProps, { prop = p, mode = seatMode, used = false, targetPlr = targetPlr })
+			end
+		end
+		seatSpawning = false
+		if seatStatusLbl then seatStatusLbl.Text = ("✅ %d armadilha(s)"):format(#seatTrapProps) end
+	end)
+end
+
+local function seatClearTraps()
+	seatArmed = false
+	if SeatArmBtn then
+		SeatArmBtn.Text = "⚡ ATIVAR ARMADILHA"
+		SeatArmBtn.BackgroundColor3 = STYLES.AccentColor
+	end
+	for i = #seatTrapProps, 1, -1 do
+		local e = seatTrapProps[i]
+		if e and e.prop then seatDeleteProp(e.prop) end
+	end
+	seatTrapProps = {}
+	for _, p in ipairs(freeSpawnProps) do if p and p.Parent then seatDeleteProp(p) end end
+	freeSpawnProps = {}
+	camFollowProps = {}
+	nanoTrailProps = {}
+	nanoPath = {}
+	nanoCurrentPos = {}
+	nanoVel = {}
+	nanoWebMode = false
+	nanoWebHolding = false
+	nanoWebTip = nil
+	tipFlingUntil = 0
+	tipFlingVictim = nil
+	explodeCharging = false
+	explodeActive = false
+	explodeBodies = {}
+	setExplodeBar(false, 0)
+	if explodeAimGui then explodeAimGui.Enabled = false end
+	seatSpawning = false
+	freeSpawnSeq = 0
+	camFollowEnabled = false
+	setNanoEnabled(false)
+	SeatCamBtn.Text = "📷 SEGUIR CÂMERA: OFF"
+	SeatCamBtn.BackgroundColor3 = STYLES.CardColor
+	if seatStatusLbl then seatStatusLbl.Text = "Tudo limpo" end
+end
+
+local SeatSpawnBtn = createStyledBtn("▶ SPAWN ARMADILHAS (no ar)", page, BTN_H, STYLES.AccentColor)
+SeatSpawnBtn.MouseButton1Click:Connect(function()
+	seatArmed = false
+	if SeatArmBtn then
+		SeatArmBtn.Text = "⚡ ATIVAR ARMADILHA"
+		SeatArmBtn.BackgroundColor3 = STYLES.AccentColor
+	end
+	seatSpawnTraps()
+end)
+
+SeatArmBtn = createStyledBtn("⚡ ATIVAR ARMADILHA", page, BTN_H, STYLES.AccentColor)
+SeatArmBtn.MouseButton1Click:Connect(function()
+	if seatArmed then
+		seatArmed = false
+		SeatArmBtn.Text = "⚡ ATIVAR ARMADILHA"
+		SeatArmBtn.BackgroundColor3 = STYLES.AccentColor
+	else
+		if #seatTrapProps == 0 then
+			if seatStatusLbl then seatStatusLbl.Text = "Spawn as armadilhas antes" end
+			return
+		end
+		seatArmed = true
+		SeatArmBtn.Text = "✅ ARMADILHA ATIVA"
+		SeatArmBtn.BackgroundColor3 = STYLES.GreenColor
+		for _, e in ipairs(seatTrapProps) do
+			if e and not e.used then e.mode = seatMode end
+		end
+	end
+end)
+
+local SeatClearBtn = createStyledBtn("🗑 LIMPAR TUDO", page, BTN_H, STYLES.RedColor)
+SeatClearBtn.MouseButton1Click:Connect(function() seatClearTraps() end)
+
+seatStatusLbl = createLabel("", page, 14, 9)
+seatStatusLbl.TextColor3 = STYLES.AccentColor
+
+createLabel("Inventário (mini GUI) • Nanotech = trenzinho no arraste\nToque duplo = dash • Botão flutuante só ao ativar", page, 32, 8)
+createLabel("(Aba Início)", page, 12, 8)
+
+RS.Heartbeat:Connect(function()
+	if antiSeatEnabled then updateAntiSeatState() end
+end)
+
+_G.AbyssSeatCamConn = RS.Heartbeat:Connect(function()
+	if not camFollowEnabled or nanoEnabled then return end
+	if #camFollowProps == 0 then return end
+	local baseCF = getFollowCameraCF()
+	if not baseCF then return end
+	-- rotação lateral no espaço da câmera/alvo
+	local rot = CFrame.Angles(0, math.rad(camRot90), 0)
+	local targetCF = baseCF * camRelOffset * rot
+	for i = #camFollowProps, 1, -1 do
+		local prop = camFollowProps[i]
+		if prop and prop.Parent then seatMoveProp(prop, targetCF)
+		else table.remove(camFollowProps, i) end
+	end
+end)
+
+RS.Heartbeat:Connect(function()
+	local s = _G.AbyssShared
+	if s then
+		if s.petMode ~= nil then petMode = s.petMode end
+		if s.buildScale then buildScale = s.buildScale end
+	end
+	if not petMode then return end
+	local offsets = BuildPresets[CurrentBuild]
+	local targetName = s and s.followTargetName
+	local targetPlr = (targetName and Players:FindFirstChild(targetName)) or LP
+	local character = targetPlr and targetPlr.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not offsets then return end
+	local baseCF = root.CFrame
+	local scale = buildScale or 1
+	for idx, prop in pairs(boundProps) do
+		if prop and prop.Parent and not isCharacterOrPlayer(prop) then
+			local data = offsets[idx]
+			local relCF
+			if typeof(data) == "Vector3" then relCF = CFrame.new(data)
+			elseif typeof(data) == "CFrame" then relCF = data
+			elseif typeof(data) == "table" then relCF = data.CF or CFrame.new() end
+			if relCF then
+				local pos = relCF.Position * scale
+				local targetCF = baseCF * CFrame.new(pos) * relCF.Rotation
+				pcall(function()
+					if prop:IsA("Model") then prop:PivotTo(targetCF)
+					elseif prop:IsA("BasePart") then prop.CFrame = targetCF end
+				end)
+				local cfR = boundPropRemotes[prop]
+				if not cfR then
+					cfR = prop:FindFirstChild("SetCurrentCFrame", true)
+					if cfR then boundPropRemotes[prop] = cfR end
+				end
+				if cfR then
+					if cfR:IsA("RemoteEvent") then pcall(function() cfR:FireServer(targetCF) end)
+					elseif cfR:IsA("RemoteFunction") then task.spawn(function() pcall(function() cfR:InvokeServer(targetCF) end) end) end
+				end
+			end
+		end
+	end
+end)
+
+local hitInicio = base:FindFirstChild("aba de inicio")
+if hitInicio then
+	local hb = hitInicio:FindFirstChild("Hitbox")
+	if hb then hb.MouseButton1Click:Connect(function() abyssShowPage("PADRAO", page) end) end
+end
+
+if page then applyThemeToPage(page) end
+print("Abyss DIE — Aba INÍCIO (trenzinho + inventário GUI) carregada")
+ 
