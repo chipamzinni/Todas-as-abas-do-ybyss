@@ -21,6 +21,8 @@ if oldPage then oldPage:Destroy() end
 if _G.AbyssDIETabs and _G.AbyssDIETabs.pages then
 	_G.AbyssDIETabs.pages["CRIATIVO"] = nil
 end
+if _G.AbyssCriarPropWatch then pcall(function() _G.AbyssCriarPropWatch:Disconnect() end) _G.AbyssCriarPropWatch = nil end
+if _G.AbyssCriarNamecallHookRestore then pcall(_G.AbyssCriarNamecallHookRestore) _G.AbyssCriarNamecallHookRestore = nil end
 
 -- ====================== MULTI-ABA (só troca Visible, fica na tela) ======================
 _G.AbyssDIETabs = _G.AbyssDIETabs or { pages = {}, current = nil }
@@ -352,17 +354,121 @@ local function loadCustomBuildsFromFile()
 	end
 end
 
--- ====================== HOOK: grava prop por COLOCACÃO ======================
-local function addRecordedProp(name, category)
+-- ====================== GRAVAÇÃO: só conta prop REAL no mapa (spawn + dup) ======================
+local knownMapProps = {} -- set de props já vistos (evita clique fantasma / double count)
+local pendingDupSource = nil -- último prop que recebeu DuplicateProp
+local recordLock = false
+
+local function snapshotKnownProps()
+	knownMapProps = {}
+	for _, p in ipairs(scanMapProps()) do
+		knownMapProps[p] = true
+	end
+end
+
+local function resolvePropNameCat(prop)
+	-- tenta atributos / filhos; senão lastSelected
+	local name, cat = nil, nil
+	pcall(function()
+		name = prop:GetAttribute("PropName") or prop:GetAttribute("ItemName") or prop:GetAttribute("Name")
+		cat = prop:GetAttribute("PropCategory") or prop:GetAttribute("Category") or prop:GetAttribute("ItemType")
+	end)
+	if typeof(name) ~= "string" or name == "" then
+		for _, d in ipairs(prop:GetDescendants()) do
+			if d:IsA("StringValue") and (d.Name:lower():find("name") or d.Name:lower():find("prop")) then
+				if d.Value and d.Value ~= "" then name = d.Value break end
+			end
+		end
+	end
+	if lastSelected then
+		if typeof(name) ~= "string" or name == "" then name = lastSelected.name end
+		if typeof(cat) ~= "string" or cat == "" then cat = lastSelected.category end
+	end
+	if typeof(name) ~= "string" then name = "" end
+	if typeof(cat) ~= "string" then cat = "" end
+	name = name:gsub("%s+", "")
+	cat = cat:gsub("%s+", "")
+	return name, cat
+end
+
+local function isMineProp(v)
+	if not v or isCharacterOrPlayer(v) then return false end
+	local n = tostring(v.Name or "")
+	if n == ("Prop" .. OwnerName) then return true end
+	if n:sub(1, 4) == "Prop" and n:find(OwnerName, 1, true) then return true end
+	if v:FindFirstChild("DuplicateProp") or v:FindFirstChild("DeleteProp") or v:FindFirstChild("SetCurrentCFrame", true) then
+		if n:find(OwnerName, 1, true) or n:sub(1, 4) == "Prop" then return true end
+	end
+	return false
+end
+
+local function addRecordedProp(name, category, propRef)
 	if typeof(name) ~= "string" or typeof(category) ~= "string" then return end
 	name = name:gsub("%s+", "")
 	category = category:gsub("%s+", "")
 	if name == "" or category == "" then return end
-	table.insert(recordedPropsList, { name = name, category = category })
+	table.insert(recordedPropsList, { name = name, category = category, prop = propRef })
 	if updateRecordUI then updateRecordUI() end
 	print("[Criar] + " .. name .. " | " .. category .. " (total: " .. #recordedPropsList .. ")")
 end
 
+-- Só grava quando um prop NOVO aparece de verdade no mapa
+local function onNewMapProp(prop)
+	if not isRecording or recordPhase ~= "recording" then return end
+	if not prop or knownMapProps[prop] then return end
+	if not isMineProp(prop) then return end
+	knownMapProps[prop] = true
+	local name, cat = resolvePropNameCat(prop)
+	if name == "" or cat == "" then
+		-- espera um instante atributos / lastSelected
+		task.delay(0.15, function()
+			if not isRecording or recordPhase ~= "recording" then return end
+			if not prop.Parent then return end
+			local n2, c2 = resolvePropNameCat(prop)
+			if n2 ~= "" and c2 ~= "" then
+				addRecordedProp(n2, c2, prop)
+			elseif lastSelected then
+				addRecordedProp(lastSelected.name, lastSelected.category, prop)
+			end
+		end)
+		return
+	end
+	addRecordedProp(name, cat, prop)
+end
+
+local function watchNewProps()
+	if _G.AbyssCriarPropWatch then pcall(function() _G.AbyssCriarPropWatch:Disconnect() end) end
+	local conns = {}
+	local function handle(v)
+		if not v then return end
+		-- sobe pro possível raiz do prop
+		local root = v
+		for _ = 1, 6 do
+			if not root.Parent or root.Parent == workspace then break end
+			local p = root.Parent
+			if p and p:IsA("Folder") then break end
+			if p and p.Name == "WorkspaceCom" then break end
+			root = p
+		end
+		task.defer(function()
+			if root and root.Parent then onNewMapProp(root) end
+			if v and v.Parent and v ~= root then onNewMapProp(v) end
+		end)
+	end
+	local wsCom = workspace:FindFirstChild("WorkspaceCom")
+	if wsCom then
+		table.insert(conns, wsCom.DescendantAdded:Connect(handle))
+		table.insert(conns, wsCom.ChildAdded:Connect(handle))
+	end
+	table.insert(conns, workspace.ChildAdded:Connect(handle))
+	_G.AbyssCriarPropWatch = {
+		Disconnect = function()
+			for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		end
+	}
+end
+
+-- Hook só pra lembrar nome/categoria selecionados e detectar DuplicateProp
 local hookOk = false
 pcall(function()
 	if not hookmetamethod or not getnamecallmethod or not newcclosure then return end
@@ -370,43 +476,72 @@ pcall(function()
 	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
 		local method = getnamecallmethod()
 		local args = {...}
-		if isRecording and recordPhase == "recording" and (method == "FireServer" or method == "fireServer") then
+		if isRecording and recordPhase == "recording" then
 			local remoteName = ""
 			pcall(function() remoteName = tostring(self.Name) end)
-			if typeof(args[1]) == "string" and args[1] == "RequestingPropName" then
-				local n = tostring(args[2] or ""):gsub("%s+", "")
-				local c = tostring(args[3] or ""):gsub("%s+", "")
-				if n ~= "" and c ~= "" then
-					lastSelected = { name = n, category = c }
-				end
-			end
-			if lastSelected and (
-				remoteName == "Tool_PropMake"
-				or remoteName:lower():find("propmake")
-				or remoteName:lower():find("prop_make")
-			) then
-				local selName = lastSelected.name
-				local selCat = lastSelected.category
-				task.spawn(function()
-					local countBefore = 0
-					pcall(function() countBefore = #scanMapProps() end)
-					task.wait(0.45)
-					if not isRecording or recordPhase ~= "recording" then return end
-					local countAfter = 0
-					pcall(function() countAfter = #scanMapProps() end)
-					if countAfter > countBefore then
-						addRecordedProp(selName, selCat)
+			local m = method
+			if m == "FireServer" or m == "fireServer" or m == "InvokeServer" or m == "invokeServer" then
+				-- seleção no menu de props
+				if typeof(args[1]) == "string" and args[1] == "RequestingPropName" then
+					local n = tostring(args[2] or ""):gsub("%s+", "")
+					local c = tostring(args[3] or ""):gsub("%s+", "")
+					if n ~= "" and c ~= "" then
+						lastSelected = { name = n, category = c }
 					end
-				end)
+				end
+				-- DuplicateProp: marca source; o ChildAdded grava o novo
+				if remoteName == "DuplicateProp" or remoteName:lower():find("duplicate") then
+					pendingDupSource = self.Parent or self
+					-- herda nome do lastSelected se vazio
+					if not lastSelected and pendingDupSource then
+						local n, c = resolvePropNameCat(pendingDupSource)
+						if n ~= "" and c ~= "" then lastSelected = { name = n, category = c } end
+					end
+					-- reforço: scan curto depois do dup
+					task.spawn(function()
+						for _ = 1, 20 do
+							task.wait(0.05)
+							if not isRecording or recordPhase ~= "recording" then return end
+							for _, p in ipairs(scanMapProps()) do
+								if not knownMapProps[p] then
+									onNewMapProp(p)
+								end
+							end
+						end
+					end)
+				end
+				-- Tool_PropMake: NÃO grava no clique — só atualiza known e deixa o mapa decidir
+				if remoteName == "Tool_PropMake" or remoteName:lower():find("propmake") then
+					task.spawn(function()
+						for _ = 1, 16 do
+							task.wait(0.08)
+							if not isRecording or recordPhase ~= "recording" then return end
+							for _, p in ipairs(scanMapProps()) do
+								if not knownMapProps[p] then
+									onNewMapProp(p)
+								end
+							end
+						end
+					end)
+				end
 			end
 		end
 		return oldNamecall(self, ...)
 	end))
+	_G.AbyssCriarNamecallHookRestore = function()
+		pcall(function()
+			if hookmetamethod and oldNamecall then
+				hookmetamethod(game, "__namecall", oldNamecall)
+			end
+		end)
+	end
 	hookOk = true
 end)
 if not hookOk then
-	warn("[Criar] hookmetamethod indisponível — gravação de props por colocação pode não funcionar neste executor")
+	warn("[Criar] hookmetamethod indisponível — ainda grava via scan do mapa ao spawn/dup")
 end
+watchNewProps()
+
 
 -- UI
 local CONTENT_WIDTH, BTN_H, PAD_Y = 0.90, 20, 3
@@ -526,13 +661,14 @@ CustomNameBox.Visible = false
 CustomNameBox.Parent = page
 applyStyle(CustomNameBox, 4, true)
 
-local tipLbl = createLabel("Coloque os props no mapa enquanto grava", page, 16, 8)
+local tipLbl = createLabel("Spawn ou DUPLIQUE — só conta prop real no mapa", page, 16, 8)
 
 local reRecordTargetName = nil
 
 local function startRecordingUI(reName)
 	recordedPropsList = {}
 	lastSelected = nil
+	snapshotKnownProps() -- props já no mapa não contam como "novos"
 	isRecording = true
 	recordPhase = "recording"
 	reRecordTargetName = reName
@@ -546,7 +682,7 @@ local function startRecordingUI(reName)
 		tipLbl.Text = "Coloque os props e pare — salva só a lista"
 	else
 		statusLbl.Text = "Gravando colocações..."
-		tipLbl.Text = "Coloque os props no mapa enquanto grava"
+		tipLbl.Text = "Spawn ou DUPLIQUE — só conta prop real no mapa"
 	end
 	statusLbl.TextColor3 = STYLES.GreenColor
 	updateRecordUI()
@@ -563,7 +699,7 @@ local function finishReRecordListOnly()
 		RecordBtn.BackgroundColor3 = STYLES.GreenColor
 		statusLbl.Text = (not targetName) and "1) Grave os props colocados" or "Nenhum prop gravado"
 		statusLbl.TextColor3 = STYLES.SelectNeon
-		tipLbl.Text = "Coloque os props no mapa enquanto grava"
+		tipLbl.Text = "Spawn ou DUPLIQUE — só conta prop real no mapa"
 		updateRecordUI()
 		return
 	end
@@ -579,7 +715,7 @@ local function finishReRecordListOnly()
 	CustomNameBox.Visible = false
 	statusLbl.Text = ok and ("✅ Lista salva em \"" .. targetName .. "\" (" .. #listCopy .. ")") or "❌ Falha ao salvar lista"
 	statusLbl.TextColor3 = ok and STYLES.GreenColor or STYLES.RedColor
-	tipLbl.Text = "Coloque os props no mapa enquanto grava"
+	tipLbl.Text = "Spawn ou DUPLIQUE — só conta prop real no mapa"
 	updateRecordUI()
 	task.delay(3, function()
 		if recordPhase == "idle" then
@@ -622,7 +758,7 @@ RecordBtn.MouseButton1Click:Connect(function()
 		SavePoseBtn.Visible = false
 		CustomNameBox.Visible = false
 		CustomNameBox.Text = ""
-		tipLbl.Text = "Coloque os props no mapa enquanto grava"
+		tipLbl.Text = "Spawn ou DUPLIQUE — só conta prop real no mapa"
 		updateRecordUI()
 	end
 end)
@@ -673,7 +809,7 @@ SavePoseBtn.MouseButton1Click:Connect(function()
 	CustomNameBox.Text = ""
 	statusLbl.Text = "1) Grave os props colocados"
 	statusLbl.TextColor3 = STYLES.SelectNeon
-	tipLbl.Text = "Coloque os props no mapa enquanto grava"
+	tipLbl.Text = "Spawn ou DUPLIQUE — só conta prop real no mapa"
 	updateRecordUI()
 end)
 
@@ -777,5 +913,5 @@ RS.Heartbeat:Connect(function()
 	end
 end)
 
-print("Abyss DIE — Aba CRIAR v2 (sync + regrava lista)")
+print("Abyss DIE — Aba CRIAR v3 (detecta DUP + sem clique fantasma)")
  
